@@ -181,6 +181,8 @@
   let mouseX = -100;
   let mouseY = -100;
   let selectedPatientId = null;
+  let selectedDoctorId = null; // "DR-1" | "DR-2"
+  let selectedNurseId = null;  // "NR-1" | "NR-2"
   let panelCards = [];
 
   // UI clickable regions on canvas
@@ -191,7 +193,11 @@
     pause: { x: W - 100, y: 14, w: 38, h: 36 },
     hireNurse: { x: 640, y: 542, w: 145, h: 38 },
     upgradeSpeed: { x: 795, y: 542, w: 145, h: 38 },
-    assignDoctor: { x: HOSPITAL_W + 14, y: H - 48, w: W - HOSPITAL_W - 28, h: 36 },
+    doc1Btn: { x: HOSPITAL_W + 10, y: H - 156, w: 96, h: 34 },
+    doc2Btn: { x: HOSPITAL_W + 114, y: H - 156, w: 96, h: 34 },
+    nurse1Btn: { x: HOSPITAL_W + 10, y: H - 98, w: 96, h: 34 },
+    nurse2Btn: { x: HOSPITAL_W + 114, y: H - 98, w: 96, h: 34 },
+    assignDoctor: { x: HOSPITAL_W + 10, y: H - 48, w: W - HOSPITAL_W - 20, h: 36 },
   };
 
   function resetGame() {
@@ -417,6 +423,9 @@
     p.targetX = ENTRANCE.x;
     p.targetY = ENTRANCE.y;
     if (aiDoctor.assignedPatient === p) aiDoctor.assignedPatient = null;
+    nurses.forEach((n) => {
+      if (n.assignedPatient === p) n.assignedPatient = null;
+    });
     if (selectedPatientId === p.id) selectedPatientId = null;
 
     const reward = p.illness.reward + (day - 1) * 5;
@@ -1300,9 +1309,9 @@
 
     panelCards = [];
     const sorted = [...patients].sort((a, b) => b.urgency.rank - a.urgency.rank);
-    const maxCards = 6;
+    const maxCards = 4;
     const cardW = pw - 20;
-    const cardH = 74;
+    const cardH = 68;
 
     sorted.slice(0, maxCards).forEach((p, idx) => {
       const cx = px + 10;
@@ -1351,17 +1360,46 @@
       ctx.fillText("No patients yet...", px + 14, 130);
     }
 
-    // Assign Doctor Button at bottom of Patient Info Panel
+    // Staff Selection Sections (Doctors & Nurses)
+    const dr1Busy = Boolean(player.escorting || player.carrying);
+    const dr2Busy = Boolean(aiDoctor.assignedPatient || aiDoctor.targetBed);
+    const nr1Busy = Boolean(nurses[0].assignedPatient || nurses[0].targetBed);
+    const nr2Busy = Boolean(nurses[1].assignedPatient || nurses[1].targetBed);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "bold 10px Segoe UI, sans-serif";
+    ctx.fillText("SELECT DOCTOR:", px + 10, H - 164);
+    ctx.fillText("SELECT NURSE:", px + 10, H - 106);
+
+    const drawStaffBtn = (btn, label, busy, selected) => {
+      const bg = busy ? "#450a0a" : selected ? "#0369a1" : "#1e293b";
+      const border = busy ? "#ef4444" : selected ? "#38bdf8" : "#22c55e";
+      drawRoundedRect(btn.x, btn.y, btn.w, btn.h, 6, bg, border);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 10px Segoe UI, sans-serif";
+      ctx.fillText(label, btn.x + btn.w / 2, btn.y + 14);
+      ctx.fillStyle = busy ? "#fca5a5" : "#86efac";
+      ctx.font = "bold 9px Segoe UI, sans-serif";
+      ctx.fillText(busy ? "BUSY" : "AVAILABLE", btn.x + btn.w / 2, btn.y + 27);
+      ctx.textAlign = "left";
+    };
+
+    drawStaffBtn(uiButtons.doc1Btn, "Doctor 1", dr1Busy, selectedDoctorId === "DR-1");
+    drawStaffBtn(uiButtons.doc2Btn, "Doctor 2", dr2Busy, selectedDoctorId === "DR-2");
+    drawStaffBtn(uiButtons.nurse1Btn, "Nurse 1", nr1Busy, selectedNurseId === "NR-1");
+    drawStaffBtn(uiButtons.nurse2Btn, "Nurse 2", nr2Busy, selectedNurseId === "NR-2");
+
+    // ASSIGN Button at bottom of Patient Info Panel
     const ab = uiButtons.assignDoctor;
     const selPatient = patients.find((p) => p.id === selectedPatientId && p.state !== "leaving");
-    const dr2Busy = Boolean(aiDoctor.assignedPatient || aiDoctor.targetBed);
-    const canAssign = Boolean(selPatient && !dr2Busy);
+    const canAssign = Boolean(selPatient && (selectedDoctorId || selectedNurseId));
     drawRoundedRect(ab.x, ab.y, ab.w, ab.h, 8, canAssign ? "#0284c7" : "#334155");
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 12px Segoe UI, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(
-      !selPatient ? "Select a Patient" : dr2Busy ? "DR-2 is BUSY" : `Assign DR-2 to ${selPatient.name}`,
+      !selPatient ? "Select a Patient" : !selectedDoctorId && !selectedNurseId ? "Select Doctor / Nurse" : `ASSIGN TO ${selPatient.name.toUpperCase()}`,
       ab.x + ab.w / 2,
       ab.y + 22
     );
@@ -1539,21 +1577,77 @@
       return;
     }
 
-    // Assign Doctor button in Patient Info Panel
+    // Staff Selection Buttons in Patient Info Panel
+    const dr1Busy = Boolean(player.escorting || player.carrying);
+    const dr2Busy = Boolean(aiDoctor.assignedPatient || aiDoctor.targetBed);
+    const nr1Busy = Boolean(nurses[0].assignedPatient || nurses[0].targetBed);
+    const nr2Busy = Boolean(nurses[1].assignedPatient || nurses[1].targetBed);
+
+    if (inRect(mx, my, uiButtons.doc1Btn)) {
+      if (dr1Busy) { sfxWarn(); return; }
+      selectedDoctorId = selectedDoctorId === "DR-1" ? null : "DR-1";
+      sfxClick();
+      return;
+    }
+    if (inRect(mx, my, uiButtons.doc2Btn)) {
+      if (dr2Busy) { sfxWarn(); return; }
+      selectedDoctorId = selectedDoctorId === "DR-2" ? null : "DR-2";
+      sfxClick();
+      return;
+    }
+    if (inRect(mx, my, uiButtons.nurse1Btn)) {
+      if (nr1Busy) { sfxWarn(); return; }
+      selectedNurseId = selectedNurseId === "NR-1" ? null : "NR-1";
+      sfxClick();
+      return;
+    }
+    if (inRect(mx, my, uiButtons.nurse2Btn)) {
+      if (nr2Busy) { sfxWarn(); return; }
+      selectedNurseId = selectedNurseId === "NR-2" ? null : "NR-2";
+      sfxClick();
+      return;
+    }
+
+    // ASSIGN button in Patient Info Panel
     if (inRect(mx, my, uiButtons.assignDoctor)) {
       const selPatient = patients.find((p) => p.id === selectedPatientId && p.state !== "leaving");
-      const dr2Busy = Boolean(aiDoctor.assignedPatient || aiDoctor.targetBed);
       if (!selPatient) {
         addFloatingText(HOSPITAL_W / 2, 100, "Select a patient first!", "#eab308");
         sfxWarn();
-      } else if (dr2Busy) {
-        addFloatingText(aiDoctor.x, aiDoctor.y - 24, "DR-2 is BUSY!", "#ef4444");
-        sfxWarn();
-      } else {
-        aiDoctor.assignedPatient = selPatient;
-        sfxPickup();
-        addFloatingText(aiDoctor.x, aiDoctor.y - 24, `Assigned to ${selPatient.name}!`, "#38bdf8");
+        return;
       }
+      if (!selectedDoctorId && !selectedNurseId) {
+        addFloatingText(HOSPITAL_W / 2, 100, "Select an available Doctor or Nurse!", "#eab308");
+        sfxWarn();
+        return;
+      }
+      if (selectedDoctorId === "DR-2" && !dr2Busy) {
+        aiDoctor.assignedPatient = selPatient;
+      } else if (selectedDoctorId === "DR-1" && !dr1Busy) {
+        player.targetX = selPatient.x;
+        player.targetY = selPatient.y;
+      }
+      if (selectedNurseId === "NR-1" && !nr1Busy) {
+        nurses[0].assignedPatient = selPatient;
+      } else if (selectedNurseId === "NR-2" && !nr2Busy) {
+        nurses[1].assignedPatient = selPatient;
+      }
+      // Move assigned patient toward treatment room door for checkup
+      if (selPatient.state === "waiting") {
+        const emptyBed = BEDS.find((b) => !b.patient);
+        if (emptyBed) {
+          emptyBed.patient = selPatient;
+          selPatient.bed = emptyBed;
+          selPatient.state = "in_bed";
+          selPatient.x = emptyBed.x + emptyBed.w / 2;
+          selPatient.y = emptyBed.y + emptyBed.h / 2 - 4;
+          selPatient.patience = selPatient.maxPatience;
+        }
+      }
+      selectedDoctorId = null;
+      selectedNurseId = null;
+      sfxPickup();
+      addFloatingText(selPatient.x, selPatient.y - 28, `Assigned & Checking!`, "#38bdf8");
       return;
     }
 
