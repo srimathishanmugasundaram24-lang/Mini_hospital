@@ -27,10 +27,10 @@ body {
 }
 
 #gameCanvas {
-  width: min(960px, 100vw - 24px);
+  width: min(1180px, 100vw - 24px);
   height: auto;
   max-height: calc(100vh - 24px);
-  aspect-ratio: 960 / 600;
+  aspect-ratio: 1180 / 600;
   border-radius: 16px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(255, 255, 255, 0.08);
   background: #eaf2f8;

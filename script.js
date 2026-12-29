@@ -2,7 +2,8 @@
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
 
-  const W = 960;
+  const W = 1180;
+  const HOSPITAL_W = 960;
   const H = 600;
 
   // --- Audio (Web Audio API, no external files) ---
@@ -83,10 +84,10 @@
 
   // Walls / Obstacles for simple AABB collision
   const OBSTACLES = [
-    { x: 0, y: 0, w: W, h: 72 }, // Top outer wall + HUD
-    { x: 0, y: H - 20, w: W, h: 20 }, // Bottom outer wall
+    { x: 0, y: 0, w: HOSPITAL_W, h: 72 }, // Top outer wall + HUD
+    { x: 0, y: H - 20, w: HOSPITAL_W, h: 20 }, // Bottom outer wall
     { x: 0, y: 0, w: 20, h: H }, // Left outer wall
-    { x: W - 20, y: 0, w: 20, h: H }, // Right outer wall
+    { x: HOSPITAL_W - 20, y: 0, w: 20, h: H }, // Right outer wall
     // Interior partition walls (with doorways!)
     { x: 248, y: 72, w: 14, h: 155 }, // Waiting/Reception divider top
     { x: 248, y: 325, w: 14, h: 165 }, // Waiting/Reception divider bottom
@@ -178,6 +179,8 @@
   let floatingTexts = [];
   let mouseX = -100;
   let mouseY = -100;
+  let selectedPatientId = null;
+  let panelCards = [];
 
   // UI clickable regions on canvas
   const uiButtons = {
@@ -653,19 +656,19 @@
 
     // Zone 3A: Emergency Room (Top-Right) - Soft Coral/Red Tint
     ctx.fillStyle = "#fef2f2";
-    ctx.fillRect(614, 72, W - 634, 168);
+    ctx.fillRect(614, 72, HOSPITAL_W - 634, 168);
 
     // Zone 3B: Normal Treatment Room 1 (Mid-Right) - Soft Aqua Tint
     ctx.fillStyle = "#ecfeff";
-    ctx.fillRect(614, 252, W - 634, 156);
+    ctx.fillRect(614, 252, HOSPITAL_W - 634, 156);
 
     // Zone 3C: Normal Treatment Room 2 (Bottom-Right) - Soft Lavender/Blue Tint
     ctx.fillStyle = "#eff6ff";
-    ctx.fillRect(614, 420, W - 634, H - 440);
+    ctx.fillRect(614, 420, HOSPITAL_W - 634, H - 440);
 
     // Crisp Tiled Floor Pattern (40x40 checkerboard + grout)
     const tileSize = 36;
-    for (let x = 20; x < W - 20; x += tileSize) {
+    for (let x = 20; x < HOSPITAL_W - 20; x += tileSize) {
       for (let y = 72; y < H - 20; y += tileSize) {
         if (((Math.floor(x / tileSize) + Math.floor(y / tileSize)) % 2) === 0) {
           ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
@@ -702,10 +705,10 @@
     // --- Walls ---
     ctx.fillStyle = "#334155";
     // Outer walls
-    ctx.fillRect(0, 64, W, 10); // Top wall below HUD
-    ctx.fillRect(0, H - 20, W, 20); // Bottom wall
+    ctx.fillRect(0, 64, HOSPITAL_W, 10); // Top wall below HUD
+    ctx.fillRect(0, H - 20, HOSPITAL_W, 20); // Bottom wall
     ctx.fillRect(0, 64, 20, H - 64); // Left wall
-    ctx.fillRect(W - 20, 64, 20, H - 64); // Right wall
+    ctx.fillRect(HOSPITAL_W - 20, 64, 20, H - 64); // Right wall
 
     // Interior partition walls
     const interiorWalls = [
@@ -741,8 +744,8 @@
     drawWindow(480, H - 16, 80, 10);
     drawWindow(700, H - 16, 90, 10);
     // Right wall windows
-    drawWindow(W - 16, 150, 10, 80);
-    drawWindow(W - 16, 330, 10, 80);
+    drawWindow(HOSPITAL_W - 16, 150, 10, 80);
+    drawWindow(HOSPITAL_W - 16, 330, 10, 80);
     // Left wall windows
     drawWindow(4, 150, 10, 75);
     drawWindow(4, 320, 10, 75);
@@ -1223,6 +1226,82 @@
     }
   }
 
+  function drawPatientPanel() {
+    const px = HOSPITAL_W;
+    const pw = W - HOSPITAL_W;
+
+    // Panel background
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(px, 64, pw, H - 64);
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(px, 64);
+    ctx.lineTo(px, H);
+    ctx.stroke();
+
+    // Header
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 13px Segoe UI, sans-serif";
+    ctx.fillText("📋 PATIENT INFO", px + 14, 88);
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "11px Segoe UI, sans-serif";
+    ctx.fillText(`Active: ${patients.length}`, px + pw - 62, 88);
+
+    panelCards = [];
+    const sorted = [...patients].sort((a, b) => b.urgency.rank - a.urgency.rank);
+    const maxCards = 6;
+    const cardW = pw - 20;
+    const cardH = 74;
+
+    sorted.slice(0, maxCards).forEach((p, idx) => {
+      const cx = px + 10;
+      const cy = 102 + idx * (cardH + 8);
+      const isSelected = selectedPatientId === p.id;
+
+      panelCards.push({ patient: p, x: cx, y: cy, w: cardW, h: cardH });
+
+      drawRoundedRect(
+        cx,
+        cy,
+        cardW,
+        cardH,
+        8,
+        isSelected ? "#1e3a5f" : "#1e293b",
+        isSelected ? "#38bdf8" : p.urgency.color
+      );
+
+      // Name & ID
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 12px Segoe UI, sans-serif";
+      ctx.fillText(`${p.name} (${p.id})`, cx + 10, cy + 20);
+
+      // Urgency pill
+      ctx.font = "bold 9px Segoe UI, sans-serif";
+      const uText = p.urgency.level;
+      const uw = ctx.measureText(uText).width + 10;
+      drawRoundedRect(cx + cardW - uw - 8, cy + 8, uw, 15, 4, p.urgency.color);
+      ctx.fillStyle = p.urgency.level === "MEDIUM" ? "#0f172a" : "#ffffff";
+      ctx.fillText(uText, cx + cardW - uw - 3, cy + 19);
+
+      // Illness & Status
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "11px Segoe UI, sans-serif";
+      ctx.fillText(`${p.illness.icon} ${p.illness.label}`, cx + 10, cy + 42);
+
+      const statusLabel = p.state.replace("_", " ").toUpperCase();
+      ctx.fillStyle = p.state === "in_bed" ? "#4ade80" : p.state === "waiting" ? "#fbbf24" : "#38bdf8";
+      ctx.font = "bold 10px Segoe UI, sans-serif";
+      ctx.fillText(`STATUS: ${statusLabel}`, cx + 10, cy + 60);
+    });
+
+    if (sorted.length === 0) {
+      ctx.fillStyle = "#64748b";
+      ctx.font = "12px Segoe UI, sans-serif";
+      ctx.fillText("No patients yet...", px + 14, 130);
+    }
+  }
+
   function render() {
     drawHospitalFloor();
     drawFurniture();
@@ -1299,6 +1378,7 @@
       ctx.fillText(`Needs: ${hovered.illness.medName}`, cx + 10, cy + 74);
     }
 
+    drawPatientPanel();
     drawHUD();
     drawOverlays();
   }
@@ -1390,6 +1470,22 @@
       } else {
         sfxWarn();
       }
+      return;
+    }
+
+    // Click on a card in the right-side Patient Information Panel
+    const clickedCard = panelCards.find((c) => inRect(mx, my, c));
+    if (clickedCard) {
+      const p = clickedCard.patient;
+      selectedPatientId = p.id;
+      if (p.state === "waiting" && dist(player.x, player.y, p.x, p.y) < 68 && !player.escorting) {
+        interact();
+      } else {
+        player.targetX = p.x;
+        player.targetY = p.y;
+        addFloatingText(p.x, p.y - 26, `Selected ${p.name}`, "#38bdf8");
+      }
+      sfxClick();
       return;
     }
 
