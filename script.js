@@ -114,6 +114,8 @@
   let day = 1;
   let reputation = 5; // Max 5 hearts
   let patientsCured = 0;
+  let medicalResources = 10;
+  const maxResources = 10;
   let spawnTimer = 2.0;
   let dayTimer = 60;
   let time = 0;
@@ -206,6 +208,7 @@
     day = 1;
     reputation = 5;
     patientsCured = 0;
+    medicalResources = 10;
     spawnTimer = 0.4;
     dayTimer = 60;
     patients = [];
@@ -447,10 +450,16 @@
     coins += reward;
     score += 100;
     patientsCured += 1;
+    medicalResources = Math.max(0, medicalResources - 1);
 
     sfxCure();
     spawnParticles(bed.x + bed.w / 2, bed.y + bed.h / 2, "#51cf66", 16);
     addFloatingText(bed.x + bed.w / 2, bed.y - 12, `+$${reward} Cured!`, "#2b8a3e");
+
+    if (medicalResources <= 3) {
+      sfxWarn();
+      addFloatingText(HOSPITAL_W / 2, 105, `⚠ Low Medical Resources (${medicalResources}/${maxResources})!`, "#ef4444");
+    }
   }
 
   // --- Staff AI (AI Doctor + 2 Nurses) ---
@@ -1207,6 +1216,15 @@
     ctx.fillStyle = "#4ade80";
     ctx.fillText(`⭐ ${score}`, 465, 38);
 
+    // Medical Resources HUD
+    const lowRes = medicalResources <= 3;
+    ctx.fillStyle = medicalResources === 0 ? "#ef4444" : lowRes ? "#facc15" : "#38bdf8";
+    ctx.fillText(`🧪 ${medicalResources}/${maxResources}`, 965, 38);
+    if (lowRes) {
+      ctx.fillStyle = "#ef4444";
+      ctx.font = "bold 11px Segoe UI, sans-serif";
+      ctx.fillText("⚠ LOW", 1030, 38);
+    }
     // Reputation hearts
     let hearts = "";
     for (let i = 0; i < 5; i++) {
