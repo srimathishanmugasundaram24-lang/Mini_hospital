@@ -192,6 +192,8 @@
   const uiButtons = {
     start: { x: W / 2 - 110, y: 360, w: 220, h: 54 },
     restart: { x: W / 2 - 110, y: 370, w: 220, h: 54 },
+    victoryReplay: { x: W / 2 - 200, y: 370, w: 185, h: 52 },
+    victoryNext: { x: W / 2 + 15, y: 370, w: 185, h: 52 },
     mute: { x: W - 54, y: 14, w: 38, h: 36 },
     pause: { x: W - 100, y: 14, w: 38, h: 36 },
     hireNurse: { x: 640, y: 542, w: 145, h: 38 },
@@ -1355,11 +1357,24 @@
       ctx.fillText(`Time Remaining: ${Math.ceil(dayTimer)}s`, W / 2, 282);
       ctx.fillText(`Final Score: ${score}`, W / 2, 314);
 
-      const b = uiButtons.restart;
-      drawRoundedRect(b.x, b.y, b.w, b.h, 12, "#0284c7");
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 20px Segoe UI, sans-serif";
-      ctx.fillText(day === 1 ? "Start Level 2" : "Play Again", W / 2, b.y + 34);
+      if (day === 1) {
+        const b1 = uiButtons.victoryReplay;
+        drawRoundedRect(b1.x, b1.y, b1.w, b1.h, 12, "#475569");
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 18px Segoe UI, sans-serif";
+        ctx.fillText("Play Again", b1.x + b1.w / 2, b1.y + 32);
+
+        const b2 = uiButtons.victoryNext;
+        drawRoundedRect(b2.x, b2.y, b2.w, b2.h, 12, "#0284c7");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText("Next Level (Lvl 2)", b2.x + b2.w / 2, b2.y + 32);
+      } else {
+        const b = uiButtons.restart;
+        drawRoundedRect(b.x, b.y, b.w, b.h, 12, "#0284c7");
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 20px Segoe UI, sans-serif";
+        ctx.fillText("Play Again", W / 2, b.y + 34);
+      }
       ctx.textAlign = "left";
     } else if (state === "gameover") {
       ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
@@ -1637,11 +1652,25 @@
       return;
     }
 
-    if (state === "victory" && inRect(mx, my, uiButtons.restart)) {
-      resetGame(day === 1 ? 2 : 1);
-      state = "playing";
-      sfxClick();
-      return;
+    if (state === "victory") {
+      if (day === 1 && inRect(mx, my, uiButtons.victoryReplay)) {
+        resetGame(1);
+        state = "playing";
+        sfxClick();
+        return;
+      }
+      if (day === 1 && inRect(mx, my, uiButtons.victoryNext)) {
+        resetGame(2);
+        state = "playing";
+        sfxClick();
+        return;
+      }
+      if (day !== 1 && inRect(mx, my, uiButtons.restart)) {
+        resetGame(1);
+        state = "playing";
+        sfxClick();
+        return;
+      }
     }
 
     if (state === "gameover" && inRect(mx, my, uiButtons.restart)) {
