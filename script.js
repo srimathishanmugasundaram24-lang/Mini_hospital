@@ -117,7 +117,10 @@
   let dayTimer = 60;
   let time = 0;
 
+  let patientCounter = 100;
+
   let player = {
+    id: "DR-1",
     x: 360,
     y: 280,
     r: 18,
@@ -130,16 +133,45 @@
     targetY: null,
   };
 
-  let nurse = {
-    hired: false,
-    x: 600,
-    y: 260,
-    r: 16,
-    speed: 145,
+  let aiDoctor = {
+    id: "DR-2",
+    x: 355,
+    y: 195,
+    r: 17,
+    speed: 140,
     carrying: null,
     targetBed: null,
     walkPhase: 0,
+    skinTone: "#f1c27d",
+    hairColor: "#4a3728",
   };
+
+  let nurses = [
+    {
+      id: "NR-1",
+      x: 505,
+      y: 195,
+      r: 16,
+      speed: 145,
+      carrying: null,
+      targetBed: null,
+      walkPhase: 0,
+      shirtColor: "#f472b6",
+      hairColor: "#1e293b",
+    },
+    {
+      id: "NR-2",
+      x: 535,
+      y: 245,
+      r: 16,
+      speed: 145,
+      carrying: null,
+      targetBed: null,
+      walkPhase: 0,
+      shirtColor: "#38bdf8",
+      hairColor: "#92400e",
+    },
+  ];
 
   let patients = [];
   let particles = [];
@@ -176,11 +208,21 @@
     player.targetX = null;
     player.targetY = null;
 
-    nurse.hired = false;
-    nurse.x = 600;
-    nurse.y = 260;
-    nurse.carrying = null;
-    nurse.targetBed = null;
+    aiDoctor.x = 355;
+    aiDoctor.y = 195;
+    aiDoctor.carrying = null;
+    aiDoctor.targetBed = null;
+
+    nurses[0].x = 505;
+    nurses[0].y = 195;
+    nurses[0].carrying = null;
+    nurses[0].targetBed = null;
+
+    nurses[1].x = 535;
+    nurses[1].y = 245;
+    nurses[1].carrying = null;
+    nurses[1].targetBed = null;
+    patientCounter = 100;
   }
 
   // --- Helpers ---
@@ -244,8 +286,14 @@
     const seat = WAITING_SEATS[freeSeatIndex];
     const maxPatience = Math.max(18, 32 - day * 1.5);
 
+    patientCounter += 1;
+    const skinTones = ["#fde68a", "#f1c27d", "#e0ac69", "#c68642", "#8d5524"];
+    const hairColors = ["#1e293b", "#78350f", "#d97706", "#dc2626", "#475569"];
+    const hairStyles = ["short", "spiky", "bun", "bob"];
+    const accessories = ["none", "none", "glasses", "hat"];
+
     patients.push({
-      id: Math.random().toString(36).slice(2),
+      id: `P-${patientCounter}`,
       x: ENTRANCE.x,
       y: ENTRANCE.y,
       r: 15,
@@ -258,6 +306,10 @@
       patience: maxPatience,
       maxPatience,
       shirtColor: ["#5c7cfa", "#20c997", "#ff922b", "#f06595", "#845ef7"][Math.floor(Math.random() * 5)],
+      skinTone: skinTones[Math.floor(Math.random() * skinTones.length)],
+      hairColor: hairColors[Math.floor(Math.random() * hairColors.length)],
+      hairStyle: hairStyles[Math.floor(Math.random() * hairStyles.length)],
+      accessory: accessories[Math.floor(Math.random() * accessories.length)],
       walkPhase: 0,
     });
   }
@@ -357,44 +409,47 @@
     addFloatingText(bed.x + bed.w / 2, bed.y - 12, `+$${reward} Cured!`, "#2b8a3e");
   }
 
-  // --- Nurse AI ---
-  function updateNurse(dt) {
-    if (!nurse.hired) return;
-
-    // Find a patient in a bed needing treatment
-    if (!nurse.targetBed || !nurse.targetBed.patient) {
-      nurse.targetBed = BEDS.find((b) => b.patient && b.patient.state === "in_bed") || null;
+  // --- Staff AI (AI Doctor + 2 Nurses) ---
+  function updateStaffMember(staff, dt) {
+    if (!staff.targetBed || !staff.targetBed.patient) {
+      staff.targetBed =
+        BEDS.find(
+          (b) =>
+            b.patient &&
+            b.patient.state === "in_bed" &&
+            staff !== aiDoctor ? !aiDoctor.targetBed || aiDoctor.targetBed !== b : true
+        ) || null;
     }
 
-    if (!nurse.targetBed) return;
+    if (!staff.targetBed) return;
 
-    const neededIllness = nurse.targetBed.patient.illness.id;
+    const neededIllness = staff.targetBed.patient.illness.id;
     let tx, ty;
 
-    if (nurse.carrying !== neededIllness) {
+    if (staff.carrying !== neededIllness) {
       const counter = PHARMACY_COUNTERS.find((c) => c.illnessId === neededIllness);
       tx = counter.x + counter.w / 2;
       ty = counter.y - 18;
-      if (dist(nurse.x, nurse.y, tx, ty) < 26) {
-        nurse.carrying = neededIllness;
+      if (dist(staff.x, staff.y, tx, ty) < 26) {
+        staff.carrying = neededIllness;
       }
     } else {
-      tx = nurse.targetBed.x + nurse.targetBed.w / 2;
-      ty = nurse.targetBed.y + nurse.targetBed.h + 18;
-      if (dist(nurse.x, nurse.y, tx, ty) < 30) {
-        curePatient(nurse.targetBed.patient, nurse.targetBed);
-        nurse.carrying = null;
-        nurse.targetBed = null;
+      tx = staff.targetBed.x + staff.targetBed.w / 2;
+      ty = staff.targetBed.y + staff.targetBed.h + 18;
+      if (dist(staff.x, staff.y, tx, ty) < 30) {
+        curePatient(staff.targetBed.patient, staff.targetBed);
+        staff.carrying = null;
+        staff.targetBed = null;
         return;
       }
     }
 
-    const dx = tx - nurse.x;
-    const dy = ty - nurse.y;
+    const dx = tx - staff.x;
+    const dy = ty - staff.y;
     const d = Math.hypot(dx, dy);
     if (d > 2) {
-      moveEntity(nurse, (dx / d) * nurse.speed * dt, (dy / d) * nurse.speed * dt);
-      nurse.walkPhase += dt * 10;
+      moveEntity(staff, (dx / d) * staff.speed * dt, (dy / d) * staff.speed * dt);
+      staff.walkPhase += dt * 10;
     }
   }
 
@@ -450,8 +505,9 @@
       }
     }
 
-    // Update Nurse
-    updateNurse(dt);
+    // Update Staff (Doctor 2 + Nurses 1 & 2)
+    updateStaffMember(aiDoctor, dt);
+    nurses.forEach((n) => updateStaffMember(n, dt));
 
     // Update Patients
     for (let i = patients.length - 1; i >= 0; i--) {
@@ -770,13 +826,33 @@
     });
   }
 
-  function drawCharacter(x, y, r, color, walkPhase, isDoctor = false, carrying = null) {
+  function drawCharacter(x, y, r, color, walkPhase, options = {}) {
+    const {
+      isDoctor = false,
+      isNurse = false,
+      carrying = null,
+      skinTone = "#fde68a",
+      hairColor = "#1e293b",
+      hairStyle = "short",
+      accessory = "none",
+      mood = "neutral", // "neutral" | "sick" | "happy"
+      badgeId = null,
+    } = options;
+
     const bob = Math.sin(walkPhase) * 2.5;
+    const footOffset = Math.sin(walkPhase) * 4;
 
     // Shadow
     ctx.fillStyle = "rgba(15, 23, 42, 0.18)";
     ctx.beginPath();
-    ctx.ellipse(x, y + r - 2, r * 0.85, r * 0.4, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + r - 1, r * 0.85, r * 0.38, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Animated Cartoon Feet
+    ctx.fillStyle = "#334155";
+    ctx.beginPath();
+    ctx.arc(x - 6, y + r - 2 + footOffset * 0.4, 4, 0, Math.PI * 2);
+    ctx.arc(x + 6, y + r - 2 - footOffset * 0.4, 4, 0, Math.PI * 2);
     ctx.fill();
 
     // Body
@@ -789,18 +865,78 @@
     ctx.stroke();
 
     // Head
-    ctx.fillStyle = "#fde68a";
+    const hy = y - r * 0.65 + bob;
+    const hr = r * 0.62;
+    ctx.fillStyle = skinTone;
     ctx.beginPath();
-    ctx.arc(x, y - r * 0.65 + bob, r * 0.58, 0, Math.PI * 2);
+    ctx.arc(x, hy, hr, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
+    // Cartoon Hair
+    if (!isDoctor && !isNurse) {
+      ctx.fillStyle = hairColor;
+      if (hairStyle === "short") {
+        ctx.beginPath();
+        ctx.arc(x, hy - 2, hr, Math.PI, Math.PI * 2);
+        ctx.fill();
+      } else if (hairStyle === "spiky") {
+        ctx.beginPath();
+        ctx.moveTo(x - hr, hy - 2);
+        ctx.lineTo(x - 5, hy - hr - 6);
+        ctx.lineTo(x, hy - hr - 2);
+        ctx.lineTo(x + 6, hy - hr - 6);
+        ctx.lineTo(x + hr, hy - 2);
+        ctx.closePath();
+        ctx.fill();
+      } else if (hairStyle === "bun") {
+        ctx.beginPath();
+        ctx.arc(x, hy - hr - 3, 5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (hairStyle === "bob") {
+        ctx.beginPath();
+        ctx.arc(x, hy - 1, hr + 1, Math.PI * 0.85, Math.PI * 2.15);
+        ctx.fill();
+      }
+    }
+
+    // Cartoon Eyes
+    ctx.fillStyle = "#0f172a";
+    ctx.beginPath();
+    ctx.arc(x - 3.5, hy - 1, 1.5, 0, Math.PI * 2);
+    ctx.arc(x + 3.5, hy - 1, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cartoon Mouth
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    if (mood === "happy") {
+      ctx.arc(x, hy + 2.5, 3.5, 0, Math.PI);
+    } else if (mood === "sick") {
+      ctx.arc(x, hy + 5.5, 3, Math.PI, Math.PI * 2);
+    } else {
+      ctx.moveTo(x - 2.5, hy + 3.5);
+      ctx.lineTo(x + 2.5, hy + 3.5);
+    }
+    ctx.stroke();
+
+    // Accessories (Glasses / Hat)
+    if (accessory === "glasses") {
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x - 6, hy - 3, 5, 4);
+      ctx.strokeRect(x + 1, hy - 3, 5, 4);
+    } else if (accessory === "hat") {
+      drawRoundedRect(x - 9, hy - hr - 3, 18, 6, 2, "#f59e0b", "#1e293b");
+    }
+
     // Doctor/Nurse Hat
-    if (isDoctor) {
-      drawRoundedRect(x - 10, y - r * 1.35 + bob, 20, 10, 3, "#ffffff", "#1e293b");
+    if (isDoctor || isNurse) {
+      drawRoundedRect(x - 10, hy - hr - 4, 20, 9, 3, isNurse ? "#fce7f3" : "#ffffff", "#1e293b");
       ctx.fillStyle = "#ef4444";
-      ctx.fillRect(x - 3, y - r * 1.35 + 4 + bob, 6, 2);
-      ctx.fillRect(x - 1, y - r * 1.35 + 2 + bob, 2, 6);
+      ctx.fillRect(x - 3, hy - hr - 1, 6, 2);
+      ctx.fillRect(x - 1, hy - hr - 3, 2, 6);
     }
 
     // Carried Medicine
@@ -811,11 +947,30 @@
       ctx.fillText(ill.icon, x + 16, y - 6 + bob);
       ctx.textAlign = "left";
     }
+
+    // Unique ID Badge
+    if (badgeId) {
+      ctx.font = "bold 9px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+      drawRoundedRect(x - 16, y + r + 3, 32, 13, 4, "rgba(15, 23, 42, 0.78)");
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillText(badgeId, x, y + r + 12);
+      ctx.textAlign = "left";
+    }
   }
 
   function drawPatients() {
     patients.forEach((p) => {
-      drawCharacter(p.x, p.y, p.r, p.shirtColor, p.walkPhase, false, null);
+      const mood = p.state === "leaving" ? "happy" : p.state === "waiting" || p.state === "in_bed" ? "sick" : "neutral";
+      drawCharacter(p.x, p.y, p.r, p.shirtColor, p.walkPhase, {
+        skinTone: p.skinTone,
+        hairColor: p.hairColor,
+        hairStyle: p.hairStyle,
+        accessory: p.accessory,
+        mood,
+        badgeId: p.id,
+      });
 
       // Thought bubble & patience bar for waiting / in_bed patients
       if (p.state === "waiting" || p.state === "in_bed") {
@@ -875,18 +1030,19 @@
 
     // Bottom Upgrade Bar
     const hBtn = uiButtons.hireNurse;
+    const staffMaxed = aiDoctor.speed >= 220;
     drawRoundedRect(
       hBtn.x,
       hBtn.y,
       hBtn.w,
       hBtn.h,
       8,
-      nurse.hired ? "#334155" : coins >= 150 ? "#0284c7" : "#475569"
+      staffMaxed ? "#334155" : coins >= 100 ? "#0284c7" : "#475569"
     );
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 12px Segoe UI, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(nurse.hired ? "👩‍⚕️ Nurse Hired" : "👩‍⚕️ Hire Nurse ($150)", hBtn.x + hBtn.w / 2, hBtn.y + 23);
+    ctx.fillText(staffMaxed ? "👩‍⚕️ Staff Maxed" : "👩‍⚕️ Staff + ($100)", hBtn.x + hBtn.w / 2, hBtn.y + 23);
 
     const uBtn = uiButtons.upgradeSpeed;
     const maxed = player.speed >= 325;
@@ -971,12 +1127,29 @@
     drawFurniture();
     drawPatients();
 
-    if (nurse.hired) {
-      drawCharacter(nurse.x, nurse.y, nurse.r, "#f472b6", nurse.walkPhase, true, nurse.carrying);
-    }
+    // Two Nurses (NR-1, NR-2)
+    nurses.forEach((n) => {
+      drawCharacter(n.x, n.y, n.r, n.shirtColor, n.walkPhase, {
+        isNurse: true,
+        carrying: n.carrying,
+        badgeId: n.id,
+      });
+    });
 
-    // Player (Doctor)
-    drawCharacter(player.x, player.y, player.r, "#ffffff", player.walkPhase, true, player.carrying);
+    // Doctor 2 (AI Doctor)
+    drawCharacter(aiDoctor.x, aiDoctor.y, aiDoctor.r, "#e0f2fe", aiDoctor.walkPhase, {
+      isDoctor: true,
+      carrying: aiDoctor.carrying,
+      skinTone: aiDoctor.skinTone,
+      badgeId: aiDoctor.id,
+    });
+
+    // Doctor 1 (Player)
+    drawCharacter(player.x, player.y, player.r, "#ffffff", player.walkPhase, {
+      isDoctor: true,
+      carrying: player.carrying,
+      badgeId: player.id,
+    });
 
     // Particles
     particles.forEach((pt) => {
@@ -1063,12 +1236,13 @@
 
     // Upgrade buttons
     if (inRect(mx, my, uiButtons.hireNurse)) {
-      if (!nurse.hired && coins >= 150) {
-        coins -= 150;
-        nurse.hired = true;
+      if (aiDoctor.speed < 220 && coins >= 100) {
+        coins -= 100;
+        aiDoctor.speed += 25;
+        nurses.forEach((n) => (n.speed += 25));
         sfxCure();
-        addFloatingText(nurse.x, nurse.y - 24, "Nurse Hired!", "#0284c7");
-      } else if (!nurse.hired) {
+        addFloatingText(aiDoctor.x, aiDoctor.y - 24, "Staff Speed +!", "#0284c7");
+      } else {
         sfxWarn();
       }
       return;
