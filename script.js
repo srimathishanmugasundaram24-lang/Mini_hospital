@@ -114,7 +114,7 @@
   let day = 1;
   let reputation = 5; // Max 5 hearts
   let patientsCured = 0;
-  const targetPatients = 5;
+  let targetPatients = 5;
   let medicalResources = 10;
   const maxResources = 10;
   let spawnTimer = 2.0;
@@ -203,12 +203,13 @@
     assignDoctor: { x: HOSPITAL_W + 10, y: H - 48, w: W - HOSPITAL_W - 20, h: 36 },
   };
 
-  function resetGame() {
-    score = 0;
-    coins = 100;
-    day = 1;
+  function resetGame(level = 1) {
+    score = level === 1 ? 0 : score;
+    coins = level === 1 ? 100 : coins;
+    day = level;
     reputation = 5;
     patientsCured = 0;
+    targetPatients = level === 1 ? 5 : 8;
     medicalResources = 10;
     spawnTimer = 0.4;
     dayTimer = 120;
@@ -1220,7 +1221,7 @@
     // Stats pills (Level 1 Countdown & Treatment Progress)
     ctx.font = "bold 14px Segoe UI, sans-serif";
     ctx.fillStyle = dayTimer <= 20 ? "#ef4444" : "#38bdf8";
-    ctx.fillText(`LVL 1  ⏱ ${Math.ceil(dayTimer)}s`, 210, 38);
+    ctx.fillText(`LVL ${day}  ⏱ ${Math.ceil(dayTimer)}s`, 210, 38);
 
     ctx.fillStyle = "#4ade80";
     ctx.fillText(`🎯 ${patientsCured}/${targetPatients}`, 335, 38);
@@ -1346,7 +1347,7 @@
       ctx.textAlign = "center";
       ctx.fillStyle = "#059669";
       ctx.font = "bold 32px Segoe UI, sans-serif";
-      ctx.fillText("Level 1 Complete!", W / 2, 200);
+      ctx.fillText(day === 1 ? "Level 1 Complete!" : "Level 2 Complete!", W / 2, 200);
 
       ctx.fillStyle = "#1e293b";
       ctx.font = "18px Segoe UI, sans-serif";
@@ -1358,7 +1359,7 @@
       drawRoundedRect(b.x, b.y, b.w, b.h, 12, "#0284c7");
       ctx.fillStyle = "#ffffff";
       ctx.font = "bold 20px Segoe UI, sans-serif";
-      ctx.fillText("Play Again", W / 2, b.y + 34);
+      ctx.fillText(day === 1 ? "Start Level 2" : "Play Again", W / 2, b.y + 34);
       ctx.textAlign = "left";
     } else if (state === "gameover") {
       ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
@@ -1636,8 +1637,15 @@
       return;
     }
 
-    if ((state === "gameover" || state === "victory") && inRect(mx, my, uiButtons.restart)) {
-      resetGame();
+    if (state === "victory" && inRect(mx, my, uiButtons.restart)) {
+      resetGame(day === 1 ? 2 : 1);
+      state = "playing";
+      sfxClick();
+      return;
+    }
+
+    if (state === "gameover" && inRect(mx, my, uiButtons.restart)) {
+      resetGame(1);
       state = "playing";
       sfxClick();
       return;
