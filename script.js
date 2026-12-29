@@ -59,35 +59,43 @@
   ];
 
   const WAITING_SEATS = [
-    { x: 95, y: 215 },
-    { x: 95, y: 285 },
-    { x: 95, y: 355 },
-    { x: 95, y: 425 },
+    { x: 80, y: 270 },
+    { x: 80, y: 330 },
+    { x: 80, y: 390 },
+    { x: 80, y: 450 },
   ];
 
   const BEDS = [
-    { id: 0, x: 640, y: 155, w: 96, h: 56, patient: null },
-    { id: 1, x: 800, y: 155, w: 96, h: 56, patient: null },
-    { id: 2, x: 640, y: 345, w: 96, h: 56, patient: null },
-    { id: 3, x: 800, y: 345, w: 96, h: 56, patient: null },
+    { id: 0, x: 650, y: 145, w: 102, h: 58, patient: null },
+    { id: 1, x: 805, y: 145, w: 102, h: 58, patient: null },
+    { id: 2, x: 650, y: 345, w: 102, h: 58, patient: null },
+    { id: 3, x: 805, y: 345, w: 102, h: 58, patient: null },
   ];
 
   const PHARMACY_COUNTERS = [
-    { illnessId: "fever", x: 315, y: 475, w: 56, h: 48 },
-    { illnessId: "cough", x: 385, y: 475, w: 56, h: 48 },
-    { illnessId: "injury", x: 455, y: 475, w: 56, h: 48 },
-    { illnessId: "checkup", x: 525, y: 475, w: 56, h: 48 },
+    { illnessId: "fever", x: 315, y: 472, w: 58, h: 48 },
+    { illnessId: "cough", x: 385, y: 472, w: 58, h: 48 },
+    { illnessId: "injury", x: 455, y: 472, w: 58, h: 48 },
+    { illnessId: "checkup", x: 525, y: 472, w: 58, h: 48 },
   ];
 
-  const ENTRANCE = { x: 40, y: 525 };
+  const ENTRANCE = { x: 44, y: 530 };
 
   // Walls / Obstacles for simple AABB collision
   const OBSTACLES = [
-    { x: 0, y: 0, w: W, h: 64 }, // Top HUD wall
-    { x: 0, y: H - 16, w: W, h: 16 }, // Bottom wall
-    { x: 0, y: 0, w: 16, h: H }, // Left wall
-    { x: W - 16, y: 0, w: 16, h: H }, // Right wall
-    { x: 185, y: 170, w: 46, h: 150 }, // Reception desk
+    { x: 0, y: 0, w: W, h: 72 }, // Top outer wall + HUD
+    { x: 0, y: H - 20, w: W, h: 20 }, // Bottom outer wall
+    { x: 0, y: 0, w: 20, h: H }, // Left outer wall
+    { x: W - 20, y: 0, w: 20, h: H }, // Right outer wall
+    // Interior partition walls (with doorways!)
+    { x: 248, y: 72, w: 14, h: 155 }, // Waiting/Reception divider top
+    { x: 248, y: 325, w: 14, h: 165 }, // Waiting/Reception divider bottom
+    { x: 600, y: 72, w: 14, h: 145 }, // Ward divider top
+    { x: 600, y: 315, w: 14, h: 175 }, // Ward divider bottom
+    // Furniture colliders
+    { x: 168, y: 120, w: 60, h: 110 }, // Reception desk
+    { x: 310, y: 105, w: 95, h: 52 }, // Doctor's station desk
+    { x: 455, y: 105, w: 110, h: 52 }, // Nurse's station desk
     { x: 295, y: 465, w: 300, h: 64 }, // Pharmacy counter block
   ];
 
@@ -526,60 +534,180 @@
 
   function drawHospitalFloor() {
     // Base floor
-    ctx.fillStyle = "#f1f5f9";
+    ctx.fillStyle = "#f8fafc";
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle tile grid
-    ctx.strokeStyle = "#e2e8f0";
-    ctx.lineWidth = 1;
-    for (let x = 0; x < W; x += 40) {
-      ctx.beginPath();
-      ctx.moveTo(x, 64);
-      ctx.lineTo(x, H);
-      ctx.stroke();
-    }
-    for (let y = 64; y < H; y += 40) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-      ctx.stroke();
+    // Zone 1: Reception & Waiting Area (Left) - Soft Sky Blue Tiles
+    ctx.fillStyle = "#eff6ff";
+    ctx.fillRect(20, 72, 228, H - 92);
+
+    // Zone 2: Central Hall (Doctor's Station, Nurse's Station, Pharmacy) - Warm Mint/Cream Tiles
+    ctx.fillStyle = "#f0fdf4";
+    ctx.fillRect(262, 72, 338, H - 92);
+
+    // Zone 3: Treatment Ward (Right) - Clean Aqua/White Tiles
+    ctx.fillStyle = "#ecfeff";
+    ctx.fillRect(614, 72, W - 634, H - 92);
+
+    // Crisp Tiled Floor Pattern (40x40 checkerboard + grout)
+    const tileSize = 36;
+    for (let x = 20; x < W - 20; x += tileSize) {
+      for (let y = 72; y < H - 20; y += tileSize) {
+        if (((Math.floor(x / tileSize) + Math.floor(y / tileSize)) % 2) === 0) {
+          ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+          ctx.fillRect(x, y, tileSize, tileSize);
+        }
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, tileSize, tileSize);
+      }
     }
 
-    // Zone: Waiting Room (Left)
-    drawRoundedRect(24, 80, 220, 410, 12, "rgba(219, 234, 254, 0.45)", "#bfdbfe");
-    ctx.fillStyle = "#1e40af";
-    ctx.font = "bold 13px Segoe UI, sans-serif";
-    ctx.fillText("WAITING ROOM", 38, 102);
+    // Zone Banners / Floor Labels
+    ctx.font = "bold 12px Segoe UI, sans-serif";
+    ctx.fillStyle = "#1d4ed8";
+    ctx.fillText("RECEPTION & WAITING", 34, 96);
 
-    // Zone: Pharmacy (Bottom Center)
-    drawRoundedRect(280, 445, 330, 95, 12, "rgba(209, 250, 229, 0.5)", "#a7f3d0");
+    ctx.fillStyle = "#047857";
+    ctx.fillText("DOCTOR'S STATION", 300, 96);
+    ctx.fillStyle = "#0e7490";
+    ctx.fillText("NURSE'S STATION", 455, 96);
+
     ctx.fillStyle = "#065f46";
-    ctx.fillText("PHARMACY COUNTER", 294, 465);
+    ctx.fillText("PHARMACY", 408, 456);
 
-    // Zone: Treatment Ward (Right)
-    drawRoundedRect(595, 80, 340, 410, 12, "rgba(254, 243, 199, 0.4)", "#fde68a");
-    ctx.fillStyle = "#92400e";
-    ctx.fillText("TREATMENT WARD", 612, 102);
+    ctx.fillStyle = "#0f766e";
+    ctx.fillText("TREATMENT WARD", 720, 96);
 
-    // Entrance Mat
-    drawRoundedRect(18, 505, 64, 44, 6, "#334155");
+    // --- Walls ---
+    ctx.fillStyle = "#334155";
+    // Outer walls
+    ctx.fillRect(0, 64, W, 10); // Top wall below HUD
+    ctx.fillRect(0, H - 20, W, 20); // Bottom wall
+    ctx.fillRect(0, 64, 20, H - 64); // Left wall
+    ctx.fillRect(W - 20, 64, 20, H - 64); // Right wall
+
+    // Interior partition walls
+    const interiorWalls = [
+      { x: 248, y: 72, w: 14, h: 155 },
+      { x: 248, y: 325, w: 14, h: 165 },
+      { x: 600, y: 72, w: 14, h: 145 },
+      { x: 600, y: 315, w: 14, h: 175 },
+    ];
+    interiorWalls.forEach((w) => {
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(w.x, w.y, w.w, w.h);
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(w.x + 2, w.y + 2, w.w - 4, w.h - 4);
+    });
+
+    // --- Windows on Outer Walls ---
+    const drawWindow = (x, y, w, h) => {
+      ctx.fillStyle = "#0ea5e9";
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = "#bae6fd";
+      ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+      // Glass reflection
+      ctx.fillStyle = "rgba(255,255,255,0.7)";
+      ctx.fillRect(x + 4, y + 3, w * 0.35, h - 6);
+    };
+    // Bottom wall windows
+    drawWindow(130, H - 16, 70, 10);
+    drawWindow(320, H - 16, 80, 10);
+    drawWindow(480, H - 16, 80, 10);
+    drawWindow(700, H - 16, 90, 10);
+    // Right wall windows
+    drawWindow(W - 16, 150, 10, 80);
+    drawWindow(W - 16, 330, 10, 80);
+    // Left wall windows
+    drawWindow(4, 150, 10, 75);
+    drawWindow(4, 320, 10, 75);
+
+    // --- Doors ---
+    // Main Entrance Double Glass Doors (Bottom-Left)
+    drawRoundedRect(26, H - 22, 62, 18, 3, "#38bdf8", "#0284c7");
+    ctx.fillStyle = "#e0f2fe";
+    ctx.fillRect(30, H - 19, 25, 12);
+    ctx.fillRect(59, H - 19, 25, 12);
+    // Welcome Mat
+    drawRoundedRect(28, 534, 58, 34, 6, "#1e293b");
     ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 11px Segoe UI, sans-serif";
-    ctx.fillText("ENTRY", 32, 531);
+    ctx.font = "bold 10px Segoe UI, sans-serif";
+    ctx.fillText("WELCOME", 33, 555);
+
+    // Interior Doorways (Door frames + open door leaf)
+    const drawDoorway = (x, y1, y2) => {
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillRect(x - 2, y1 - 4, 18, 6);
+      ctx.fillRect(x - 2, y2 - 2, 18, 6);
+      // Open door leaf
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(x + 12, y1, 28, 5);
+    };
+    drawDoorway(248, 227, 325);
+    drawDoorway(600, 217, 315);
+  }
+
+  function drawPlant(x, y) {
+    ctx.fillStyle = "#b45309";
+    ctx.beginPath();
+    ctx.arc(x, y, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#16a34a";
+    ctx.beginPath();
+    ctx.arc(x - 5, y - 4, 7, 0, Math.PI * 2);
+    ctx.arc(x + 5, y - 4, 7, 0, Math.PI * 2);
+    ctx.arc(x, y + 4, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#4ade80";
+    ctx.beginPath();
+    ctx.arc(x, y - 2, 5, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   function drawFurniture() {
-    // Waiting Chairs
+    // Potted Plants for a welcoming, colourful look
+    drawPlant(42, 120);
+    drawPlant(228, 468);
+    drawPlant(282, 120);
+    drawPlant(630, 468);
+    drawPlant(920, 120);
+
+    // Waiting Chairs (colourful cushioned chairs)
     WAITING_SEATS.forEach((s) => {
-      drawRoundedRect(s.x - 18, s.y - 14, 36, 28, 6, "#60a5fa", "#2563eb");
-      drawRoundedRect(s.x - 18, s.y - 18, 36, 8, 3, "#1d4ed8");
+      drawRoundedRect(s.x - 18, s.y - 14, 36, 28, 7, "#60a5fa", "#1d4ed8");
+      drawRoundedRect(s.x - 18, s.y - 18, 36, 9, 4, "#2563eb");
     });
 
-    // Reception Desk
-    drawRoundedRect(185, 170, 46, 150, 8, "#cbd5e1", "#64748b");
+    // Coffee Table in Waiting Area
+    drawRoundedRect(138, 315, 36, 70, 8, "#fde68a", "#d97706");
+    drawRoundedRect(146, 326, 20, 14, 2, "#ef4444"); // Magazine
+    drawRoundedRect(148, 352, 16, 20, 2, "#3b82f6"); // Brochure
+
+    // Reception Desk (with monitor & red cross)
+    drawRoundedRect(168, 120, 60, 110, 10, "#e2e8f0", "#475569");
+    drawRoundedRect(176, 134, 22, 16, 3, "#0f172a"); // Monitor
+    drawRoundedRect(179, 137, 16, 10, 2, "#38bdf8"); // Screen
     ctx.fillStyle = "#ef4444";
-    ctx.fillRect(202, 235, 12, 4);
-    ctx.fillRect(206, 231, 4, 12);
+    ctx.fillRect(198, 185, 14, 4);
+    ctx.fillRect(203, 180, 4, 14);
+
+    // Doctor's Station Desk
+    drawRoundedRect(310, 105, 95, 52, 8, "#fef3c7", "#b45309");
+    drawRoundedRect(322, 114, 26, 18, 3, "#0f172a"); // Laptop
+    drawRoundedRect(325, 117, 20, 12, 2, "#60a5fa");
+    drawRoundedRect(362, 116, 22, 28, 2, "#ffffff", "#94a3b8"); // Medical chart
+    // Doctor's Chair
+    drawRoundedRect(344, 162, 26, 16, 6, "#3b82f6", "#1d4ed8");
+
+    // Nurse's Station Desk
+    drawRoundedRect(455, 105, 110, 52, 8, "#e0f2fe", "#0284c7");
+    drawRoundedRect(468, 114, 24, 18, 3, "#0f172a"); // Vitals monitor
+    drawRoundedRect(471, 117, 18, 12, 2, "#22c55e");
+    drawRoundedRect(508, 116, 36, 24, 4, "#ffffff", "#ef4444"); // First aid kit
+    ctx.fillStyle = "#ef4444";
+    ctx.fillRect(520, 126, 12, 4);
+    ctx.fillRect(524, 122, 4, 12);
 
     // Pharmacy Counters
     PHARMACY_COUNTERS.forEach((c) => {
@@ -594,18 +722,25 @@
       ctx.textAlign = "left";
     });
 
-    // Hospital Beds
+    // Hospital Beds + IV Stands
     BEDS.forEach((b) => {
       // Bed frame
-      drawRoundedRect(b.x, b.y, b.w, b.h, 8, "#ffffff", "#94a3b8");
+      drawRoundedRect(b.x, b.y, b.w, b.h, 8, "#ffffff", "#64748b");
       // Pillow
       drawRoundedRect(b.x + 6, b.y + 8, 20, b.h - 16, 4, "#e2e8f0");
       // Blanket
-      drawRoundedRect(b.x + 32, b.y + 4, b.w - 36, b.h - 8, 6, b.patient ? "#bae6fd" : "#f1f5f9");
+      drawRoundedRect(b.x + 32, b.y + 4, b.w - 36, b.h - 8, 6, b.patient ? "#7dd3fc" : "#e0f2fe");
       // Red Cross on bed
       ctx.fillStyle = "#ef4444";
       ctx.fillRect(b.x + b.w - 22, b.y + b.h / 2 - 2, 10, 4);
       ctx.fillRect(b.x + b.w - 19, b.y + b.h / 2 - 5, 4, 10);
+      // IV Stand next to bed
+      ctx.fillStyle = "#94a3b8";
+      ctx.beginPath();
+      ctx.arc(b.x - 10, b.y + 12, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(b.x - 12, b.y + 4, 4, 7);
     });
   }
 
