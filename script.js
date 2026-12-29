@@ -176,6 +176,8 @@
   let patients = [];
   let particles = [];
   let floatingTexts = [];
+  let mouseX = -100;
+  let mouseY = -100;
 
   // UI clickable regions on canvas
   const uiButtons = {
@@ -193,7 +195,7 @@
     day = 1;
     reputation = 5;
     patientsCured = 0;
-    spawnTimer = 1.5;
+    spawnTimer = 0.4;
     dayTimer = 60;
     patients = [];
     particles = [];
@@ -287,6 +289,7 @@
     const maxPatience = Math.max(18, 32 - day * 1.5);
 
     patientCounter += 1;
+    const names = ["Maya", "Liam", "Noah", "Aria", "Ethan", "Zoe", "Leo", "Chloe", "Omar", "Nora", "Ava", "Eli"];
     const skinTones = ["#fde68a", "#f1c27d", "#e0ac69", "#c68642", "#8d5524"];
     const hairColors = ["#1e293b", "#78350f", "#d97706", "#dc2626", "#475569"];
     const hairStyles = ["short", "spiky", "bun", "bob"];
@@ -294,6 +297,8 @@
 
     patients.push({
       id: `P-${patientCounter}`,
+      name: names[Math.floor(Math.random() * names.length)],
+      age: 18 + Math.floor(Math.random() * 55),
       x: ENTRANCE.x,
       y: ENTRANCE.y,
       r: 15,
@@ -994,8 +999,8 @@
     if (badgeId) {
       ctx.font = "bold 9px Segoe UI, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
-      drawRoundedRect(x - 16, y + r + 3, 32, 13, 4, "rgba(15, 23, 42, 0.78)");
+      const tw = Math.max(34, ctx.measureText(badgeId).width + 10);
+      drawRoundedRect(x - tw / 2, y + r + 3, tw, 13, 4, "rgba(15, 23, 42, 0.8)");
       ctx.fillStyle = "#f8fafc";
       ctx.fillText(badgeId, x, y + r + 12);
       ctx.textAlign = "left";
@@ -1011,7 +1016,7 @@
         hairStyle: p.hairStyle,
         accessory: p.accessory,
         mood,
-        badgeId: p.id,
+        badgeId: `${p.name} • ${p.id}`,
         isMoving: p.isMoving,
       });
 
@@ -1218,6 +1223,26 @@
     });
     ctx.globalAlpha = 1;
 
+    // Hover Patient Info Card
+    const hovered = patients.find((p) => dist(mouseX, mouseY, p.x, p.y) < 26);
+    if (hovered) {
+      const cw = 175;
+      const ch = 84;
+      const cx = Math.min(W - cw - 12, Math.max(12, hovered.x - cw / 2));
+      const cy = Math.max(74, hovered.y - 130);
+      drawRoundedRect(cx, cy, cw, ch, 10, "rgba(15, 23, 42, 0.92)", hovered.illness.color);
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 12px Segoe UI, sans-serif";
+      ctx.fillText(`${hovered.name} (${hovered.id})`, cx + 10, cy + 20);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "11px Segoe UI, sans-serif";
+      ctx.fillText(`Age: ${hovered.age}  •  ${hovered.illness.icon} ${hovered.illness.label}`, cx + 10, cy + 40);
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillText(`Status: ${hovered.state.replace("_", " ").toUpperCase()}`, cx + 10, cy + 58);
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText(`Needs: ${hovered.illness.medName}`, cx + 10, cy + 74);
+    }
+
     drawHUD();
     drawOverlays();
   }
@@ -1247,6 +1272,12 @@
   function inRect(mx, my, r) {
     return mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h;
   }
+
+  canvas.addEventListener("mousemove", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = ((e.clientX - rect.left) / rect.width) * W;
+    mouseY = ((e.clientY - rect.top) / rect.height) * H;
+  });
 
   canvas.addEventListener("click", (e) => {
     const rect = canvas.getBoundingClientRect();
