@@ -142,6 +142,7 @@
     speed: 140,
     carrying: null,
     targetBed: null,
+    assignedPatient: null,
     walkPhase: 0,
     skinTone: "#f1c27d",
     hairColor: "#4a3728",
@@ -190,6 +191,7 @@
     pause: { x: W - 100, y: 14, w: 38, h: 36 },
     hireNurse: { x: 640, y: 542, w: 145, h: 38 },
     upgradeSpeed: { x: 795, y: 542, w: 145, h: 38 },
+    assignDoctor: { x: HOSPITAL_W + 14, y: H - 48, w: W - HOSPITAL_W - 28, h: 36 },
   };
 
   function resetGame() {
@@ -217,6 +219,7 @@
     aiDoctor.y = 195;
     aiDoctor.carrying = null;
     aiDoctor.targetBed = null;
+    aiDoctor.assignedPatient = null;
 
     nurses[0].x = 505;
     nurses[0].y = 195;
@@ -413,6 +416,8 @@
     p.state = "leaving";
     p.targetX = ENTRANCE.x;
     p.targetY = ENTRANCE.y;
+    if (aiDoctor.assignedPatient === p) aiDoctor.assignedPatient = null;
+    if (selectedPatientId === p.id) selectedPatientId = null;
 
     const reward = p.illness.reward + (day - 1) * 5;
     coins += reward;
@@ -426,6 +431,39 @@
 
   // --- Staff AI (AI Doctor + 2 Nurses) ---
   function updateStaffMember(staff, dt) {
+    // If AI Doctor is assigned to a specific waiting patient, escort/admit them first
+    if (staff === aiDoctor && aiDoctor.assignedPatient) {
+      const ap = aiDoctor.assignedPatient;
+      if (ap.state === "leaving" || !patients.includes(ap)) {
+        aiDoctor.assignedPatient = null;
+      } else if (ap.state === "waiting") {
+        const emptyBed = BEDS.find((b) => !b.patient);
+        if (emptyBed) {
+          const dx = ap.x - staff.x;
+          const dy = ap.y - staff.y;
+          const d = Math.hypot(dx, dy);
+          if (d > 28) {
+            moveEntity(staff, (dx / d) * staff.speed * dt, (dy / d) * staff.speed * dt);
+            staff.walkPhase += dt * 10;
+            staff.isMoving = true;
+          } else {
+            emptyBed.patient = ap;
+            ap.bed = emptyBed;
+            ap.state = "in_bed";
+            ap.x = emptyBed.x + emptyBed.w / 2;
+            ap.y = emptyBed.y + emptyBed.h / 2 - 4;
+            ap.patience = ap.maxPatience;
+            staff.targetBed = emptyBed;
+            sfxPickup();
+            addFloatingText(emptyBed.x + emptyBed.w / 2, emptyBed.y - 10, "DR-2 Admitted!", "#0284c7");
+          }
+          return;
+        }
+      } else if (ap.state === "in_bed" && ap.bed) {
+        staff.targetBed = ap.bed;
+      }
+    }
+
     if (!staff.targetBed || !staff.targetBed.patient) {
       const candidateBeds = BEDS.filter(
         (b) =>
@@ -1122,6 +1160,18 @@
     }
     ctx.fillText(hearts, 570, 38);
 
+    // Doctor Status Badges (AVAILABLE / BUSY)
+    const dr1Busy = Boolean(player.escorting || player.carrying);
+    const dr2Busy = Boolean(aiDoctor.assignedPatient || aiDoctor.targetBed);
+    ctx.font = "bold 11px Segoe UI, sans-serif";
+    drawRoundedRect(710, 18, 118, 28, 6, dr1Busy ? "#7f1d1d" : "#14532d");
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillText(`DR-1: ${dr1Busy ? "BUSY" : "AVAILABLE"}`, 718, 36);
+
+    drawRoundedRect(836, 18, 118, 28, 6, dr2Busy ? "#7f1d1d" : "#14532d");
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillText(`DR-2: ${dr2Busy ? "BUSY" : "AVAILABLE"}`, 844, 36);
+
     // Pause & Mute buttons
     drawRoundedRect(uiButtons.pause.x, uiButtons.pause.y, uiButtons.pause.w, uiButtons.pause.h, 8, "#1e293b", "#475569");
     ctx.fillStyle = "#f8fafc";
@@ -1300,6 +1350,22 @@
       ctx.font = "12px Segoe UI, sans-serif";
       ctx.fillText("No patients yet...", px + 14, 130);
     }
+
+    // Assign Doctor Button at bottom of Patient Info Panel
+    const ab = uiButtons.assignDoctor;
+    const selPatient = patients.find((p) => p.id === selectedPatientId && p.state !== "leaving");
+    const dr2Busy = Boolean(aiDoctor.assignedPatient || aiDoctor.targetBed);
+    const canAssign = Boolean(selPatient && !dr2Busy);
+    drawRoundedRect(ab.x, ab.y, ab.w, ab.h, 8, canAssign ? "#0284c7" : "#334155");
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 12px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      !selPatient ? "Select a Patient" : dr2Busy ? "DR-2 is BUSY" : `Assign DR-2 to ${selPatient.name}`,
+      ab.x + ab.w / 2,
+      ab.y + 22
+    );
+    ctx.textAlign = "left";
   }
 
   function render() {
@@ -1469,6 +1535,24 @@
         addFloatingText(player.x, player.y - 24, "Speed Upgraded!", "#059669");
       } else {
         sfxWarn();
+      }
+      return;
+    }
+
+    // Assign Doctor button in Patient Info Panel
+    if (inRect(mx, my, uiButtons.assignDoctor)) {
+      const selPatient = patients.find((p) => p.id === selectedPatientId && p.state !== "leaving");
+      const dr2Busy = Boolean(aiDoctor.assignedPatient || aiDoctor.targetBed);
+      if (!selPatient) {
+        addFloatingText(HOSPITAL_W / 2, 100, "Select a patient first!", "#eab308");
+        sfxWarn();
+      } else if (dr2Busy) {
+        addFloatingText(aiDoctor.x, aiDoctor.y - 24, "DR-2 is BUSY!", "#ef4444");
+        sfxWarn();
+      } else {
+        aiDoctor.assignedPatient = selPatient;
+        sfxPickup();
+        addFloatingText(aiDoctor.x, aiDoctor.y - 24, `Assigned to ${selPatient.name}!`, "#38bdf8");
       }
       return;
     }
