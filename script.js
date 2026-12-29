@@ -1,0 +1,948 @@
+(() => {
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const W = 960;
+  const H = 600;
+
+  // --- Audio (Web Audio API, no external files) ---
+  let audioCtx = null;
+  let muted = false;
+
+  function playTone(freq, duration = 0.12, type = "sine", volume = 0.12) {
+    if (muted) return;
+    try {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch {
+      // Ignore audio errors if blocked
+    }
+  }
+
+  function sfxPickup() {
+    playTone(520, 0.08, "triangle", 0.12);
+    setTimeout(() => playTone(740, 0.1, "triangle", 0.12), 55);
+  }
+
+  function sfxCure() {
+    playTone(523.25, 0.1, "sine", 0.13);
+    setTimeout(() => playTone(659.25, 0.1, "sine", 0.13), 80);
+    setTimeout(() => playTone(783.99, 0.18, "sine", 0.14), 160);
+  }
+
+  function sfxWarn() {
+    playTone(220, 0.18, "sawtooth", 0.08);
+  }
+
+  function sfxClick() {
+    playTone(440, 0.05, "sine", 0.08);
+  }
+
+  // --- Game Data & Constants ---
+  const ILLNESSES = [
+    { id: "fever", label: "Fever", color: "#ff6b6b", medColor: "#ff5252", icon: "🌡️", medName: "Fever Syrup", reward: 40 },
+    { id: "cough", label: "Cough", color: "#4ecdc4", medColor: "#26a69a", icon: "💊", medName: "Cough Drops", reward: 45 },
+    { id: "injury", label: "Injury", color: "#ffa94d", medColor: "#ff922b", icon: "🩹", medName: "Bandage Kit", reward: 50 },
+    { id: "checkup", label: "Checkup", color: "#748ffc", medColor: "#5c7cfa", icon: "🩺", medName: "Stethoscope", reward: 35 },
+  ];
+
+  const WAITING_SEATS = [
+    { x: 95, y: 215 },
+    { x: 95, y: 285 },
+    { x: 95, y: 355 },
+    { x: 95, y: 425 },
+  ];
+
+  const BEDS = [
+    { id: 0, x: 640, y: 155, w: 96, h: 56, patient: null },
+    { id: 1, x: 800, y: 155, w: 96, h: 56, patient: null },
+    { id: 2, x: 640, y: 345, w: 96, h: 56, patient: null },
+    { id: 3, x: 800, y: 345, w: 96, h: 56, patient: null },
+  ];
+
+  const PHARMACY_COUNTERS = [
+    { illnessId: "fever", x: 315, y: 475, w: 56, h: 48 },
+    { illnessId: "cough", x: 385, y: 475, w: 56, h: 48 },
+    { illnessId: "injury", x: 455, y: 475, w: 56, h: 48 },
+    { illnessId: "checkup", x: 525, y: 475, w: 56, h: 48 },
+  ];
+
+  const ENTRANCE = { x: 40, y: 525 };
+
+  // Walls / Obstacles for simple AABB collision
+  const OBSTACLES = [
+    { x: 0, y: 0, w: W, h: 64 }, // Top HUD wall
+    { x: 0, y: H - 16, w: W, h: 16 }, // Bottom wall
+    { x: 0, y: 0, w: 16, h: H }, // Left wall
+    { x: W - 16, y: 0, w: 16, h: H }, // Right wall
+    { x: 185, y: 170, w: 46, h: 150 }, // Reception desk
+    { x: 295, y: 465, w: 300, h: 64 }, // Pharmacy counter block
+  ];
+
+  // --- Game State ---
+  let state = "menu"; // "menu" | "playing" | "paused" | "gameover"
+  let keys = {};
+  let score = 0;
+  let coins = 100;
+  let day = 1;
+  let reputation = 5; // Max 5 hearts
+  let patientsCured = 0;
+  let spawnTimer = 2.0;
+  let dayTimer = 60;
+  let time = 0;
+
+  let player = {
+    x: 360,
+    y: 280,
+    r: 18,
+    speed: 225,
+    carrying: null, // illnessId or null
+    escorting: null, // patient object or null
+    facing: 1, // 1 right, -1 left
+    walkPhase: 0,
+    targetX: null,
+    targetY: null,
+  };
+
+  let nurse = {
+    hired: false,
+    x: 600,
+    y: 260,
+    r: 16,
+    speed: 145,
+    carrying: null,
+    targetBed: null,
+    walkPhase: 0,
+  };
+
+  let patients = [];
+  let particles = [];
+  let floatingTexts = [];
+
+  // UI clickable regions on canvas
+  const uiButtons = {
+    start: { x: W / 2 - 110, y: 360, w: 220, h: 54 },
+    restart: { x: W / 2 - 110, y: 370, w: 220, h: 54 },
+    mute: { x: W - 54, y: 14, w: 38, h: 36 },
+    pause: { x: W - 100, y: 14, w: 38, h: 36 },
+    hireNurse: { x: 640, y: 542, w: 145, h: 38 },
+    upgradeSpeed: { x: 795, y: 542, w: 145, h: 38 },
+  };
+
+  function resetGame() {
+    score = 0;
+    coins = 100;
+    day = 1;
+    reputation = 5;
+    patientsCured = 0;
+    spawnTimer = 1.5;
+    dayTimer = 60;
+    patients = [];
+    particles = [];
+    floatingTexts = [];
+    BEDS.forEach((b) => (b.patient = null));
+
+    player.x = 360;
+    player.y = 280;
+    player.speed = 225;
+    player.carrying = null;
+    player.escorting = null;
+    player.targetX = null;
+    player.targetY = null;
+
+    nurse.hired = false;
+    nurse.x = 600;
+    nurse.y = 260;
+    nurse.carrying = null;
+    nurse.targetBed = null;
+  }
+
+  // --- Helpers ---
+  function dist(ax, ay, bx, by) {
+    return Math.hypot(ax - bx, ay - by);
+  }
+
+  function addFloatingText(x, y, text, color = "#2b8a3e") {
+    floatingTexts.push({ x, y, text, color, life: 1.2, maxLife: 1.2 });
+  }
+
+  function spawnParticles(x, y, color, count = 12) {
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const spd = 40 + Math.random() * 90;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        r: 3 + Math.random() * 3,
+        color,
+        life: 0.6 + Math.random() * 0.3,
+        maxLife: 0.9,
+      });
+    }
+  }
+
+  function circleRectCollide(cx, cy, cr, rx, ry, rw, rh) {
+    const closestX = Math.max(rx, Math.min(cx, rx + rw));
+    const closestY = Math.max(ry, Math.min(cy, ry + rh));
+    return dist(cx, cy, closestX, closestY) < cr;
+  }
+
+  function canMoveTo(x, y, r) {
+    for (const obs of OBSTACLES) {
+      if (circleRectCollide(x, y, r, obs.x, obs.y, obs.w, obs.h)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function moveEntity(ent, dx, dy) {
+    if (dx !== 0 && canMoveTo(ent.x + dx, ent.y, ent.r)) {
+      ent.x += dx;
+    }
+    if (dy !== 0 && canMoveTo(ent.x, ent.y + dy, ent.r)) {
+      ent.y += dy;
+    }
+  }
+
+  // --- Patient Spawning & AI ---
+  function spawnPatient() {
+    const freeSeatIndex = WAITING_SEATS.findIndex(
+      (seat) => !patients.some((p) => p.seatIndex === WAITING_SEATS.indexOf(seat) && p.state === "waiting")
+    );
+    if (freeSeatIndex === -1) return;
+
+    const illness = ILLNESSES[Math.floor(Math.random() * ILLNESSES.length)];
+    const seat = WAITING_SEATS[freeSeatIndex];
+    const maxPatience = Math.max(18, 32 - day * 1.5);
+
+    patients.push({
+      id: Math.random().toString(36).slice(2),
+      x: ENTRANCE.x,
+      y: ENTRANCE.y,
+      r: 15,
+      illness,
+      state: "entering", // "entering" | "waiting" | "escorted" | "in_bed" | "leaving"
+      seatIndex: freeSeatIndex,
+      targetX: seat.x,
+      targetY: seat.y,
+      bed: null,
+      patience: maxPatience,
+      maxPatience,
+      shirtColor: ["#5c7cfa", "#20c997", "#ff922b", "#f06595", "#845ef7"][Math.floor(Math.random() * 5)],
+      walkPhase: 0,
+    });
+  }
+
+  // --- Interaction Logic ---
+  function interact() {
+    if (state !== "playing") return;
+
+    // 1. Check if near a Pharmacy counter to pick up medicine
+    for (const counter of PHARMACY_COUNTERS) {
+      const cx = counter.x + counter.w / 2;
+      const cy = counter.y + counter.h / 2;
+      if (dist(player.x, player.y, cx, cy) < 68) {
+        player.carrying = counter.illnessId;
+        sfxPickup();
+        const ill = ILLNESSES.find((i) => i.id === counter.illnessId);
+        addFloatingText(player.x, player.y - 24, `Picked up ${ill.medName}`, ill.medColor);
+        return;
+      }
+    }
+
+    // 2. If escorting a patient, place them in a nearby empty bed
+    if (player.escorting) {
+      for (const bed of BEDS) {
+        if (!bed.patient && dist(player.x, player.y, bed.x + bed.w / 2, bed.y + bed.h / 2) < 82) {
+          const p = player.escorting;
+          player.escorting = null;
+          bed.patient = p;
+          p.bed = bed;
+          p.state = "in_bed";
+          p.x = bed.x + bed.w / 2;
+          p.y = bed.y + bed.h / 2 - 4;
+          p.patience = p.maxPatience; // Reset patience once admitted
+          sfxPickup();
+          addFloatingText(bed.x + bed.w / 2, bed.y - 10, "Admitted!", "#1971c2");
+          return;
+        }
+      }
+    }
+
+    // 3. Check if near a patient in a bed to treat them
+    for (const bed of BEDS) {
+      if (bed.patient && dist(player.x, player.y, bed.x + bed.w / 2, bed.y + bed.h / 2) < 82) {
+        const p = bed.patient;
+        if (player.carrying === p.illness.id) {
+          // Cure patient!
+          curePatient(p, bed);
+          player.carrying = null;
+          return;
+        } else {
+          addFloatingText(
+            bed.x + bed.w / 2,
+            bed.y - 14,
+            `Needs ${p.illness.medName}!`,
+            "#e03131"
+          );
+          sfxWarn();
+          return;
+        }
+      }
+    }
+
+    // 4. Check if near a waiting patient to escort them
+    if (!player.escorting) {
+      const hasEmptyBed = BEDS.some((b) => !b.patient);
+      for (const p of patients) {
+        if (p.state === "waiting" && dist(player.x, player.y, p.x, p.y) < 68) {
+          if (!hasEmptyBed) {
+            addFloatingText(player.x, player.y - 24, "No empty beds!", "#e03131");
+            sfxWarn();
+            return;
+          }
+          p.state = "escorted";
+          player.escorting = p;
+          sfxPickup();
+          addFloatingText(p.x, p.y - 24, "Follow me!", "#1971c2");
+          return;
+        }
+      }
+    }
+  }
+
+  function curePatient(p, bed) {
+    bed.patient = null;
+    p.bed = null;
+    p.state = "leaving";
+    p.targetX = ENTRANCE.x;
+    p.targetY = ENTRANCE.y;
+
+    const reward = p.illness.reward + (day - 1) * 5;
+    coins += reward;
+    score += 100;
+    patientsCured += 1;
+
+    sfxCure();
+    spawnParticles(bed.x + bed.w / 2, bed.y + bed.h / 2, "#51cf66", 16);
+    addFloatingText(bed.x + bed.w / 2, bed.y - 12, `+$${reward} Cured!`, "#2b8a3e");
+  }
+
+  // --- Nurse AI ---
+  function updateNurse(dt) {
+    if (!nurse.hired) return;
+
+    // Find a patient in a bed needing treatment
+    if (!nurse.targetBed || !nurse.targetBed.patient) {
+      nurse.targetBed = BEDS.find((b) => b.patient && b.patient.state === "in_bed") || null;
+    }
+
+    if (!nurse.targetBed) return;
+
+    const neededIllness = nurse.targetBed.patient.illness.id;
+    let tx, ty;
+
+    if (nurse.carrying !== neededIllness) {
+      const counter = PHARMACY_COUNTERS.find((c) => c.illnessId === neededIllness);
+      tx = counter.x + counter.w / 2;
+      ty = counter.y - 18;
+      if (dist(nurse.x, nurse.y, tx, ty) < 26) {
+        nurse.carrying = neededIllness;
+      }
+    } else {
+      tx = nurse.targetBed.x + nurse.targetBed.w / 2;
+      ty = nurse.targetBed.y + nurse.targetBed.h + 18;
+      if (dist(nurse.x, nurse.y, tx, ty) < 30) {
+        curePatient(nurse.targetBed.patient, nurse.targetBed);
+        nurse.carrying = null;
+        nurse.targetBed = null;
+        return;
+      }
+    }
+
+    const dx = tx - nurse.x;
+    const dy = ty - nurse.y;
+    const d = Math.hypot(dx, dy);
+    if (d > 2) {
+      moveEntity(nurse, (dx / d) * nurse.speed * dt, (dy / d) * nurse.speed * dt);
+      nurse.walkPhase += dt * 10;
+    }
+  }
+
+  // --- Update Loop ---
+  function update(dt) {
+    time += dt;
+    if (state !== "playing") return;
+
+    // Day progression
+    dayTimer -= dt;
+    if (dayTimer <= 0) {
+      day += 1;
+      dayTimer = 60;
+      addFloatingText(W / 2, 110, `Day ${day} Started!`, "#1971c2");
+      sfxCure();
+    }
+
+    // Spawn patients
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      spawnPatient();
+      spawnTimer = Math.max(2.2, 6.0 - day * 0.45);
+    }
+
+    // Player movement (WASD / Arrows / Click-to-move)
+    let vx = 0;
+    let vy = 0;
+    if (keys["ArrowUp"] || keys["KeyW"]) vy -= 1;
+    if (keys["ArrowDown"] || keys["KeyS"]) vy += 1;
+    if (keys["ArrowLeft"] || keys["KeyA"]) vx -= 1;
+    if (keys["ArrowRight"] || keys["KeyD"]) vx += 1;
+
+    if (vx !== 0 || vy !== 0) {
+      player.targetX = null;
+      player.targetY = null;
+      const len = Math.hypot(vx, vy);
+      vx /= len;
+      vy /= len;
+      moveEntity(player, vx * player.speed * dt, vy * player.speed * dt);
+      if (vx !== 0) player.facing = vx > 0 ? 1 : -1;
+      player.walkPhase += dt * 12;
+    } else if (player.targetX !== null && player.targetY !== null) {
+      const dx = player.targetX - player.x;
+      const dy = player.targetY - player.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 6) {
+        moveEntity(player, (dx / d) * player.speed * dt, (dy / d) * player.speed * dt);
+        if (Math.abs(dx) > 2) player.facing = dx > 0 ? 1 : -1;
+        player.walkPhase += dt * 12;
+      } else {
+        player.targetX = null;
+        player.targetY = null;
+      }
+    }
+
+    // Update Nurse
+    updateNurse(dt);
+
+    // Update Patients
+    for (let i = patients.length - 1; i >= 0; i--) {
+      const p = patients[i];
+      if (p.state === "entering") {
+        const dx = p.targetX - p.x;
+        const dy = p.targetY - p.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 4) {
+          p.x += (dx / d) * 110 * dt;
+          p.y += (dy / d) * 110 * dt;
+          p.walkPhase += dt * 9;
+        } else {
+          p.state = "waiting";
+        }
+      } else if (p.state === "escorted") {
+        const dx = player.x - 26 * player.facing - p.x;
+        const dy = player.y + 10 - p.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 6) {
+          p.x += (dx / d) * 190 * dt;
+          p.y += (dy / d) * 190 * dt;
+          p.walkPhase += dt * 11;
+        }
+      } else if (p.state === "waiting" || p.state === "in_bed") {
+        p.patience -= dt;
+        if (p.patience <= 0) {
+          // Patient lost patience!
+          if (p.bed) p.bed.patient = null;
+          p.state = "leaving";
+          p.targetX = ENTRANCE.x;
+          p.targetY = ENTRANCE.y;
+          reputation -= 1;
+          sfxWarn();
+          addFloatingText(p.x, p.y - 20, "Lost Patience! -1 ❤️", "#e03131");
+          if (reputation <= 0) {
+            state = "gameover";
+          }
+        }
+      } else if (p.state === "leaving") {
+        const dx = p.targetX - p.x;
+        const dy = p.targetY - p.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 6) {
+          p.x += (dx / d) * 140 * dt;
+          p.y += (dy / d) * 140 * dt;
+          p.walkPhase += dt * 10;
+        } else {
+          patients.splice(i, 1);
+        }
+      }
+    }
+
+    // Update Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+
+    // Update Floating Texts
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.y -= 28 * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) floatingTexts.splice(i, 1);
+    }
+  }
+
+  // --- Drawing Functions ---
+  function drawRoundedRect(x, y, w, h, r, fill, stroke = null) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  function drawHospitalFloor() {
+    // Base floor
+    ctx.fillStyle = "#f1f5f9";
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle tile grid
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 1;
+    for (let x = 0; x < W; x += 40) {
+      ctx.beginPath();
+      ctx.moveTo(x, 64);
+      ctx.lineTo(x, H);
+      ctx.stroke();
+    }
+    for (let y = 64; y < H; y += 40) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+
+    // Zone: Waiting Room (Left)
+    drawRoundedRect(24, 80, 220, 410, 12, "rgba(219, 234, 254, 0.45)", "#bfdbfe");
+    ctx.fillStyle = "#1e40af";
+    ctx.font = "bold 13px Segoe UI, sans-serif";
+    ctx.fillText("WAITING ROOM", 38, 102);
+
+    // Zone: Pharmacy (Bottom Center)
+    drawRoundedRect(280, 445, 330, 95, 12, "rgba(209, 250, 229, 0.5)", "#a7f3d0");
+    ctx.fillStyle = "#065f46";
+    ctx.fillText("PHARMACY COUNTER", 294, 465);
+
+    // Zone: Treatment Ward (Right)
+    drawRoundedRect(595, 80, 340, 410, 12, "rgba(254, 243, 199, 0.4)", "#fde68a");
+    ctx.fillStyle = "#92400e";
+    ctx.fillText("TREATMENT WARD", 612, 102);
+
+    // Entrance Mat
+    drawRoundedRect(18, 505, 64, 44, 6, "#334155");
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 11px Segoe UI, sans-serif";
+    ctx.fillText("ENTRY", 32, 531);
+  }
+
+  function drawFurniture() {
+    // Waiting Chairs
+    WAITING_SEATS.forEach((s) => {
+      drawRoundedRect(s.x - 18, s.y - 14, 36, 28, 6, "#60a5fa", "#2563eb");
+      drawRoundedRect(s.x - 18, s.y - 18, 36, 8, 3, "#1d4ed8");
+    });
+
+    // Reception Desk
+    drawRoundedRect(185, 170, 46, 150, 8, "#cbd5e1", "#64748b");
+    ctx.fillStyle = "#ef4444";
+    ctx.fillRect(202, 235, 12, 4);
+    ctx.fillRect(206, 231, 4, 12);
+
+    // Pharmacy Counters
+    PHARMACY_COUNTERS.forEach((c) => {
+      const ill = ILLNESSES.find((i) => i.id === c.illnessId);
+      drawRoundedRect(c.x, c.y, c.w, c.h, 8, "#ffffff", ill.medColor);
+      ctx.font = "20px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(ill.icon, c.x + c.w / 2, c.y + 28);
+      ctx.font = "bold 9px Segoe UI, sans-serif";
+      ctx.fillStyle = "#334155";
+      ctx.fillText(ill.label.toUpperCase(), c.x + c.w / 2, c.y + 42);
+      ctx.textAlign = "left";
+    });
+
+    // Hospital Beds
+    BEDS.forEach((b) => {
+      // Bed frame
+      drawRoundedRect(b.x, b.y, b.w, b.h, 8, "#ffffff", "#94a3b8");
+      // Pillow
+      drawRoundedRect(b.x + 6, b.y + 8, 20, b.h - 16, 4, "#e2e8f0");
+      // Blanket
+      drawRoundedRect(b.x + 32, b.y + 4, b.w - 36, b.h - 8, 6, b.patient ? "#bae6fd" : "#f1f5f9");
+      // Red Cross on bed
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(b.x + b.w - 22, b.y + b.h / 2 - 2, 10, 4);
+      ctx.fillRect(b.x + b.w - 19, b.y + b.h / 2 - 5, 4, 10);
+    });
+  }
+
+  function drawCharacter(x, y, r, color, walkPhase, isDoctor = false, carrying = null) {
+    const bob = Math.sin(walkPhase) * 2.5;
+
+    // Shadow
+    ctx.fillStyle = "rgba(15, 23, 42, 0.18)";
+    ctx.beginPath();
+    ctx.ellipse(x, y + r - 2, r * 0.85, r * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Body
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y + bob, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Head
+    ctx.fillStyle = "#fde68a";
+    ctx.beginPath();
+    ctx.arc(x, y - r * 0.65 + bob, r * 0.58, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Doctor/Nurse Hat
+    if (isDoctor) {
+      drawRoundedRect(x - 10, y - r * 1.35 + bob, 20, 10, 3, "#ffffff", "#1e293b");
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(x - 3, y - r * 1.35 + 4 + bob, 6, 2);
+      ctx.fillRect(x - 1, y - r * 1.35 + 2 + bob, 2, 6);
+    }
+
+    // Carried Medicine
+    if (carrying) {
+      const ill = ILLNESSES.find((i) => i.id === carrying);
+      ctx.font = "16px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(ill.icon, x + 16, y - 6 + bob);
+      ctx.textAlign = "left";
+    }
+  }
+
+  function drawPatients() {
+    patients.forEach((p) => {
+      drawCharacter(p.x, p.y, p.r, p.shirtColor, p.walkPhase, false, null);
+
+      // Thought bubble & patience bar for waiting / in_bed patients
+      if (p.state === "waiting" || p.state === "in_bed") {
+        // Bubble
+        drawRoundedRect(p.x - 16, p.y - 48, 32, 24, 8, "#ffffff", p.illness.color);
+        ctx.font = "14px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(p.illness.icon, p.x, p.y - 31);
+        ctx.textAlign = "left";
+
+        // Patience bar
+        const pct = Math.max(0, p.patience / p.maxPatience);
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillRect(p.x - 16, p.y - 21, 32, 4);
+        ctx.fillStyle = pct > 0.5 ? "#22c55e" : pct > 0.25 ? "#f59e0b" : "#ef4444";
+        ctx.fillRect(p.x - 16, p.y - 21, 32 * pct, 4);
+      }
+    });
+  }
+
+  function drawHUD() {
+    // Top bar
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, W, 64);
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 18px Segoe UI, sans-serif";
+    ctx.fillText(`🏥 MINI HOSPITAL`, 20, 38);
+
+    // Stats pills
+    ctx.font = "bold 14px Segoe UI, sans-serif";
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillText(`DAY ${day} (${Math.ceil(dayTimer)}s)`, 220, 38);
+
+    ctx.fillStyle = "#fbbf24";
+    ctx.fillText(`💰 $${coins}`, 360, 38);
+
+    ctx.fillStyle = "#4ade80";
+    ctx.fillText(`⭐ ${score}`, 465, 38);
+
+    // Reputation hearts
+    let hearts = "";
+    for (let i = 0; i < 5; i++) {
+      hearts += i < reputation ? "❤️" : "🖤";
+    }
+    ctx.fillText(hearts, 570, 38);
+
+    // Pause & Mute buttons
+    drawRoundedRect(uiButtons.pause.x, uiButtons.pause.y, uiButtons.pause.w, uiButtons.pause.h, 8, "#1e293b", "#475569");
+    ctx.fillStyle = "#f8fafc";
+    ctx.textAlign = "center";
+    ctx.fillText(state === "paused" ? "▶" : "⏸", uiButtons.pause.x + 19, uiButtons.pause.y + 23);
+
+    drawRoundedRect(uiButtons.mute.x, uiButtons.mute.y, uiButtons.mute.w, uiButtons.mute.h, 8, "#1e293b", "#475569");
+    ctx.fillText(muted ? "🔇" : "🔊", uiButtons.mute.x + 19, uiButtons.mute.y + 23);
+    ctx.textAlign = "left";
+
+    // Bottom Upgrade Bar
+    const hBtn = uiButtons.hireNurse;
+    drawRoundedRect(
+      hBtn.x,
+      hBtn.y,
+      hBtn.w,
+      hBtn.h,
+      8,
+      nurse.hired ? "#334155" : coins >= 150 ? "#0284c7" : "#475569"
+    );
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 12px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(nurse.hired ? "👩‍⚕️ Nurse Hired" : "👩‍⚕️ Hire Nurse ($150)", hBtn.x + hBtn.w / 2, hBtn.y + 23);
+
+    const uBtn = uiButtons.upgradeSpeed;
+    const maxed = player.speed >= 325;
+    drawRoundedRect(
+      uBtn.x,
+      uBtn.y,
+      uBtn.w,
+      uBtn.h,
+      8,
+      maxed ? "#334155" : coins >= 80 ? "#059669" : "#475569"
+    );
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(maxed ? "⚡ Max Speed" : "⚡ Speed + ($80)", uBtn.x + uBtn.w / 2, uBtn.y + 23);
+    ctx.textAlign = "left";
+
+    // Controls hint
+    ctx.fillStyle = "#64748b";
+    ctx.font = "12px Segoe UI, sans-serif";
+    ctx.fillText("Move: WASD / Arrows / Click  •  Interact: Space or E", 24, 578);
+  }
+
+  function drawOverlays() {
+    if (state === "menu") {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+      ctx.fillRect(0, 0, W, H);
+
+      drawRoundedRect(W / 2 - 240, 120, 480, 340, 18, "#ffffff");
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "bold 34px Segoe UI, sans-serif";
+      ctx.fillText("🏥 2D Mini Hospital", W / 2, 185);
+
+      ctx.fillStyle = "#475569";
+      ctx.font = "15px Segoe UI, sans-serif";
+      ctx.fillText("1. Escort waiting patients to empty beds (Space / E)", W / 2, 235);
+      ctx.fillText("2. Pick up matching medicine at the Pharmacy", W / 2, 265);
+      ctx.fillText("3. Deliver medicine to cure patients & earn coins!", W / 2, 295);
+
+      const b = uiButtons.start;
+      drawRoundedRect(b.x, b.y, b.w, b.h, 12, "#0284c7");
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 20px Segoe UI, sans-serif";
+      ctx.fillText("Start Shift", W / 2, b.y + 34);
+      ctx.textAlign = "left";
+    } else if (state === "paused") {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 36px Segoe UI, sans-serif";
+      ctx.fillText("PAUSED", W / 2, H / 2);
+      ctx.font = "16px Segoe UI, sans-serif";
+      ctx.fillText("Press P or click ▶ to resume", W / 2, H / 2 + 36);
+      ctx.textAlign = "left";
+    } else if (state === "gameover") {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.fillRect(0, 0, W, H);
+
+      drawRoundedRect(W / 2 - 210, 140, 420, 320, 18, "#ffffff");
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#dc2626";
+      ctx.font = "bold 32px Segoe UI, sans-serif";
+      ctx.fillText("Shift Ended!", W / 2, 200);
+
+      ctx.fillStyle = "#1e293b";
+      ctx.font = "18px Segoe UI, sans-serif";
+      ctx.fillText(`Days Survived: ${day}`, W / 2, 250);
+      ctx.fillText(`Patients Cured: ${patientsCured}`, W / 2, 282);
+      ctx.fillText(`Final Score: ${score}`, W / 2, 314);
+
+      const b = uiButtons.restart;
+      drawRoundedRect(b.x, b.y, b.w, b.h, 12, "#059669");
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 20px Segoe UI, sans-serif";
+      ctx.fillText("Play Again", W / 2, b.y + 34);
+      ctx.textAlign = "left";
+    }
+  }
+
+  function render() {
+    drawHospitalFloor();
+    drawFurniture();
+    drawPatients();
+
+    if (nurse.hired) {
+      drawCharacter(nurse.x, nurse.y, nurse.r, "#f472b6", nurse.walkPhase, true, nurse.carrying);
+    }
+
+    // Player (Doctor)
+    drawCharacter(player.x, player.y, player.r, "#ffffff", player.walkPhase, true, player.carrying);
+
+    // Particles
+    particles.forEach((pt) => {
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    // Floating Texts
+    floatingTexts.forEach((ft) => {
+      ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+      ctx.fillStyle = ft.color;
+      ctx.font = "bold 14px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.textAlign = "left";
+    });
+    ctx.globalAlpha = 1;
+
+    drawHUD();
+    drawOverlays();
+  }
+
+  // --- Input Handling ---
+  window.addEventListener("keydown", (e) => {
+    keys[e.code] = true;
+    if (e.code === "Space" || e.code === "KeyE") {
+      e.preventDefault();
+      if (state === "menu") {
+        resetGame();
+        state = "playing";
+        sfxClick();
+      } else if (state === "playing") {
+        interact();
+      }
+    }
+    if (e.code === "KeyP" && (state === "playing" || state === "paused")) {
+      state = state === "playing" ? "paused" : "playing";
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys[e.code] = false;
+  });
+
+  function inRect(mx, my, r) {
+    return mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h;
+  }
+
+  canvas.addEventListener("click", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width) * W;
+    const my = ((e.clientY - rect.top) / rect.height) * H;
+
+    if (inRect(mx, my, uiButtons.mute)) {
+      muted = !muted;
+      return;
+    }
+
+    if (state === "menu" && inRect(mx, my, uiButtons.start)) {
+      resetGame();
+      state = "playing";
+      sfxClick();
+      return;
+    }
+
+    if (state === "gameover" && inRect(mx, my, uiButtons.restart)) {
+      resetGame();
+      state = "playing";
+      sfxClick();
+      return;
+    }
+
+    if ((state === "playing" || state === "paused") && inRect(mx, my, uiButtons.pause)) {
+      state = state === "playing" ? "paused" : "playing";
+      sfxClick();
+      return;
+    }
+
+    if (state !== "playing") return;
+
+    // Upgrade buttons
+    if (inRect(mx, my, uiButtons.hireNurse)) {
+      if (!nurse.hired && coins >= 150) {
+        coins -= 150;
+        nurse.hired = true;
+        sfxCure();
+        addFloatingText(nurse.x, nurse.y - 24, "Nurse Hired!", "#0284c7");
+      } else if (!nurse.hired) {
+        sfxWarn();
+      }
+      return;
+    }
+
+    if (inRect(mx, my, uiButtons.upgradeSpeed)) {
+      if (player.speed < 325 && coins >= 80) {
+        coins -= 80;
+        player.speed += 25;
+        sfxPickup();
+        addFloatingText(player.x, player.y - 24, "Speed Upgraded!", "#059669");
+      } else {
+        sfxWarn();
+      }
+      return;
+    }
+
+    // Click-to-move or interact if clicking near player
+    if (dist(mx, my, player.x, player.y) < 40) {
+      interact();
+    } else {
+      player.targetX = mx;
+      player.targetY = my;
+    }
+  });
+
+  // --- Main Loop ---
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
