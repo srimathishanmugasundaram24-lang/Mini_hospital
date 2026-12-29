@@ -429,9 +429,17 @@
     p.state = "leaving";
     p.targetX = ENTRANCE.x;
     p.targetY = ENTRANCE.y;
-    if (aiDoctor.assignedPatient === p) aiDoctor.assignedPatient = null;
+    if (aiDoctor.assignedPatient === p) {
+      aiDoctor.assignedPatient = null;
+      aiDoctor.targetBed = null;
+      aiDoctor.carrying = null;
+    }
     nurses.forEach((n) => {
-      if (n.assignedPatient === p) n.assignedPatient = null;
+      if (n.assignedPatient === p) {
+        n.assignedPatient = null;
+        n.targetBed = null;
+        n.carrying = null;
+      }
     });
     if (selectedPatientId === p.id) selectedPatientId = null;
 
@@ -650,7 +658,12 @@
           p.walkPhase += dt * 11;
           p.isMoving = true;
         }
-      } else if (p.state === "waiting" || p.state === "in_bed") {
+      } else if (p.state === "in_bed") {
+        p.treatmentTimer = (p.treatmentTimer ?? 10) - dt;
+        if (p.treatmentTimer <= 0) {
+          curePatient(p, p.bed);
+        }
+      } else if (p.state === "waiting") {
         p.patience -= dt;
         if (p.patience <= 0) {
           // Patient lost patience!
@@ -1156,12 +1169,20 @@
         ctx.fillText(p.illness.icon, p.x, p.y - 31);
         ctx.textAlign = "left";
 
-        // Patience bar
-        const pct = Math.max(0, p.patience / p.maxPatience);
-        ctx.fillStyle = "#e2e8f0";
-        ctx.fillRect(p.x - 16, p.y - 21, 32, 4);
-        ctx.fillStyle = pct > 0.5 ? "#22c55e" : pct > 0.25 ? "#f59e0b" : "#ef4444";
-        ctx.fillRect(p.x - 16, p.y - 21, 32 * pct, 4);
+        // Patience / 10s Treatment bar
+        if (p.state === "in_bed") {
+          const tPct = Math.max(0, (p.treatmentTimer ?? 10) / 10);
+          ctx.fillStyle = "#e2e8f0";
+          ctx.fillRect(p.x - 16, p.y - 21, 32, 4);
+          ctx.fillStyle = "#0ea5e9";
+          ctx.fillRect(p.x - 16, p.y - 21, 32 * (1 - tPct), 4);
+        } else {
+          const pct = Math.max(0, p.patience / p.maxPatience);
+          ctx.fillStyle = "#e2e8f0";
+          ctx.fillRect(p.x - 16, p.y - 21, 32, 4);
+          ctx.fillStyle = pct > 0.5 ? "#22c55e" : pct > 0.25 ? "#f59e0b" : "#ef4444";
+          ctx.fillRect(p.x - 16, p.y - 21, 32 * pct, 4);
+        }
       }
     });
   }
