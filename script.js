@@ -60,10 +60,14 @@
   ];
 
   const WAITING_SEATS = [
-    { x: 80, y: 270 },
-    { x: 80, y: 330 },
-    { x: 80, y: 390 },
-    { x: 80, y: 450 },
+    { x: 64, y: 270 },
+    { x: 118, y: 270 },
+    { x: 64, y: 330 },
+    { x: 118, y: 330 },
+    { x: 64, y: 390 },
+    { x: 118, y: 390 },
+    { x: 64, y: 450 },
+    { x: 118, y: 450 },
   ];
 
   const BEDS = [
@@ -298,10 +302,13 @@
 
   // --- Patient Spawning & AI ---
   function spawnPatient() {
-    const freeSeatIndex = WAITING_SEATS.findIndex(
-      (seat) => !patients.some((p) => p.seatIndex === WAITING_SEATS.indexOf(seat) && p.state === "waiting")
-    );
-    if (freeSeatIndex === -1) return;
+    const waitingCount = patients.filter((p) => p.state === "entering" || p.state === "waiting").length;
+    if (waitingCount >= WAITING_SEATS.length) {
+      sfxWarn();
+      addFloatingText(135, 118, "⚠ Waiting Area Full (8/8)!", "#ef4444");
+      return;
+    }
+    const freeSeatIndex = waitingCount;
 
     const illness = ILLNESSES[Math.floor(Math.random() * ILLNESSES.length)];
     const seat = WAITING_SEATS[freeSeatIndex];
@@ -799,9 +806,16 @@
     }
 
     // Zone Banners / Floor Labels
+    const waitingCount = patients.filter((p) => p.state === "entering" || p.state === "waiting").length;
+    const isWaitingFull = waitingCount >= WAITING_SEATS.length;
     ctx.font = "bold 12px Segoe UI, sans-serif";
-    ctx.fillStyle = "#1d4ed8";
-    ctx.fillText("RECEPTION & WAITING", 34, 96);
+    ctx.fillStyle = isWaitingFull ? "#dc2626" : "#1d4ed8";
+    ctx.fillText(`RECEPTION & WAITING (${waitingCount}/8)`, 30, 96);
+    if (isWaitingFull) {
+      ctx.fillStyle = "#dc2626";
+      ctx.font = "bold 10px Segoe UI, sans-serif";
+      ctx.fillText("⚠ WAITING AREA FULL!", 30, 110);
+    }
 
     ctx.fillStyle = "#047857";
     ctx.fillText("DOCTOR'S STATION", 300, 96);
