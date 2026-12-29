@@ -314,9 +314,9 @@
     const hairStyles = ["short", "spiky", "bun", "bob"];
     const accessories = ["none", "none", "glasses", "hat"];
     const urgencies = [
-      { level: "LOW", color: "#22c55e", rank: 1 },
-      { level: "MEDIUM", color: "#eab308", rank: 2 },
-      { level: "HIGH", color: "#ef4444", rank: 3 },
+      { level: "LOW", color: "#22c55e", rank: 1, points: 10 },
+      { level: "MEDIUM", color: "#eab308", rank: 2, points: 20 },
+      { level: "HIGH", color: "#ef4444", rank: 3, points: 30 },
     ];
     const urgency = urgencies[Math.floor(Math.random() * urgencies.length)];
 
@@ -451,14 +451,22 @@
     if (selectedPatientId === p.id) selectedPatientId = null;
 
     const reward = p.illness.reward + (day - 1) * 5;
+    const basePts = p.urgency.points;
+    const bonusPts = p.speedBonus || 0;
+    const totalPts = basePts + bonusPts;
     coins += reward;
-    score += 100;
+    score += totalPts;
     patientsCured += 1;
     medicalResources = Math.max(0, medicalResources - 1);
 
     sfxCure();
     spawnParticles(bed.x + bed.w / 2, bed.y + bed.h / 2, "#51cf66", 16);
-    addFloatingText(bed.x + bed.w / 2, bed.y - 12, `+$${reward} Cured!`, "#2b8a3e");
+    addFloatingText(
+      bed.x + bed.w / 2,
+      bed.y - 12,
+      bonusPts > 0 ? `+${totalPts} pts (Speed +5!)` : `+${totalPts} pts!`,
+      "#2b8a3e"
+    );
 
     if (patientsCured >= targetPatients) {
       state = "victory";
@@ -670,6 +678,7 @@
           p.x = tx;
           p.y = ty;
           p.state = "in_bed";
+          p.speedBonus = (p.waitElapsed || 0) <= 15 ? 5 : 0;
           p.patience = p.maxPatience;
         }
       } else if (p.state === "escorted") {
@@ -688,6 +697,7 @@
           curePatient(p, p.bed);
         }
       } else if (p.state === "waiting") {
+        p.waitElapsed = (p.waitElapsed || 0) + dt;
         p.patience -= dt;
         if (p.patience <= 0) {
           // Patient lost patience!
@@ -1232,7 +1242,7 @@
     ctx.fillText(`💰 $${coins}`, 415, 38);
 
     ctx.fillStyle = "#a78bfa";
-    ctx.fillText(`⭐ ${score}`, 490, 38);
+    ctx.fillText(`SCORE: ${score}`, 490, 38);
 
     // Medical Resources HUD
     const lowRes = medicalResources <= 3;
