@@ -9,9 +9,10 @@
   // --- Audio (Web Audio API, no external files) ---
   let audioCtx = null;
   let muted = false;
+  let masterVolume = 0.7;
 
   function playTone(freq, duration = 0.12, type = "sine", volume = 0.12) {
-    if (muted) return;
+    if (muted || masterVolume <= 0) return;
     try {
       if (!audioCtx) {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -21,7 +22,7 @@
       const gain = audioCtx.createGain();
       osc.type = type;
       osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-      gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+      gain.gain.setValueAtTime(volume * masterVolume, audioCtx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
       osc.connect(gain);
       gain.connect(audioCtx.destination);
@@ -191,6 +192,9 @@
   let selectedDoctorId = null; // "DR-1" | "DR-2"
   let selectedNurseId = null;  // "NR-1" | "NR-2"
   let panelCards = [];
+  let lightsOn = true;
+  let emergencyMode = false;
+  let powerMode = "NORMAL"; // "NORMAL" | "LOW"
 
   // UI clickable regions on canvas
   const uiButtons = {
@@ -198,8 +202,13 @@
     restart: { x: W / 2 - 110, y: 370, w: 220, h: 54 },
     victoryReplay: { x: W / 2 - 200, y: 370, w: 185, h: 52 },
     victoryNext: { x: W / 2 + 15, y: 370, w: 185, h: 52 },
-    mute: { x: W - 54, y: 14, w: 38, h: 36 },
-    pause: { x: W - 100, y: 14, w: 38, h: 36 },
+    mute: { x: W - 150, y: 14, w: 34, h: 36 },
+    volumeSlider: { x: W - 110, y: 24, w: 56, h: 16 },
+    pause: { x: W - 46, y: 14, w: 34, h: 36 },
+    restartHud: { x: W - 190, y: 14, w: 34, h: 36 },
+    lightSwitch: { x: 580, y: 16, w: 68, h: 32 },
+    emergSwitch: { x: 654, y: 16, w: 78, h: 32 },
+    powerSwitch: { x: 738, y: 16, w: 80, h: 32 },
     hireNurse: { x: 640, y: 542, w: 145, h: 38 },
     upgradeSpeed: { x: 795, y: 542, w: 145, h: 38 },
     doc1Btn: { x: HOSPITAL_W + 10, y: H - 156, w: 96, h: 34 },
@@ -1286,14 +1295,41 @@
     ctx.fillStyle = "#f8fafc";
     ctx.fillText(`DR-2: ${dr2Busy ? "BUSY" : "AVAILABLE"}`, 844, 36);
 
-    // Pause & Mute buttons
-    drawRoundedRect(uiButtons.pause.x, uiButtons.pause.y, uiButtons.pause.w, uiButtons.pause.h, 8, "#1e293b", "#475569");
-    ctx.fillStyle = "#f8fafc";
+    // Top Control Panel Switches: Lighting, Emergency Mode, Power, Restart, Sound, Volume, Pause
+    drawRoundedRect(uiButtons.lightSwitch.x, uiButtons.lightSwitch.y, uiButtons.lightSwitch.w, uiButtons.lightSwitch.h, 6, lightsOn ? "#ca8a04" : "#334155");
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 10px Segoe UI, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(state === "paused" ? "▶" : "⏸", uiButtons.pause.x + 19, uiButtons.pause.y + 23);
+    ctx.fillText(lightsOn ? "💡 ON" : "💡 OFF", uiButtons.lightSwitch.x + 34, uiButtons.lightSwitch.y + 20);
+
+    drawRoundedRect(uiButtons.emergSwitch.x, uiButtons.emergSwitch.y, uiButtons.emergSwitch.w, uiButtons.emergSwitch.h, 6, emergencyMode ? "#dc2626" : "#334155");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(emergencyMode ? "🚨 EMERG" : "🚨 OFF", uiButtons.emergSwitch.x + 39, uiButtons.emergSwitch.y + 20);
+
+    drawRoundedRect(uiButtons.powerSwitch.x, uiButtons.powerSwitch.y, uiButtons.powerSwitch.w, uiButtons.powerSwitch.h, 6, powerMode === "NORMAL" ? "#0284c7" : "#b45309");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(`⚡ ${powerMode}`, uiButtons.powerSwitch.x + 40, uiButtons.powerSwitch.y + 20);
+
+    drawRoundedRect(uiButtons.restartHud.x, uiButtons.restartHud.y, uiButtons.restartHud.w, uiButtons.restartHud.h, 8, "#1e293b", "#475569");
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 14px Segoe UI, sans-serif";
+    ctx.fillText("🔄", uiButtons.restartHud.x + 17, uiButtons.restartHud.y + 23);
 
     drawRoundedRect(uiButtons.mute.x, uiButtons.mute.y, uiButtons.mute.w, uiButtons.mute.h, 8, "#1e293b", "#475569");
-    ctx.fillText(muted ? "🔇" : "🔊", uiButtons.mute.x + 19, uiButtons.mute.y + 23);
+    ctx.fillText(muted ? "🔇" : "🔊", uiButtons.mute.x + 17, uiButtons.mute.y + 23);
+
+    // Volume Slider
+    const vs = uiButtons.volumeSlider;
+    drawRoundedRect(vs.x, vs.y + 5, vs.w, 6, 3, "#334155");
+    drawRoundedRect(vs.x, vs.y + 5, vs.w * (muted ? 0 : masterVolume), 6, 3, "#38bdf8");
+    ctx.fillStyle = "#f8fafc";
+    ctx.beginPath();
+    ctx.arc(vs.x + vs.w * (muted ? 0 : masterVolume), vs.y + 8, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    drawRoundedRect(uiButtons.pause.x, uiButtons.pause.y, uiButtons.pause.w, uiButtons.pause.h, 8, "#1e293b", "#475569");
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillText(state === "paused" ? "▶" : "⏸", uiButtons.pause.x + 17, uiButtons.pause.y + 23);
     ctx.textAlign = "left";
 
     // Bottom Upgrade Bar
@@ -1408,19 +1444,19 @@
       ctx.textAlign = "center";
       ctx.fillStyle = "#dc2626";
       ctx.font = "bold 32px Segoe UI, sans-serif";
-      ctx.fillText("Shift Ended!", W / 2, 200);
+      ctx.fillText("GAME OVER", W / 2, 200);
 
       ctx.fillStyle = "#1e293b";
       ctx.font = "18px Segoe UI, sans-serif";
-      ctx.fillText(`Days Survived: ${day}`, W / 2, 250);
-      ctx.fillText(`Patients Cured: ${patientsCured}`, W / 2, 282);
-      ctx.fillText(`Final Score: ${score}`, W / 2, 314);
+      ctx.fillText(`Time's Up! Level ${day} Failed`, W / 2, 246);
+      ctx.fillText(`Patients Treated: ${patientsCured} / ${targetPatients}`, W / 2, 278);
+      ctx.fillText(`Final Score: ${score}`, W / 2, 310);
 
       const b = uiButtons.restart;
       drawRoundedRect(b.x, b.y, b.w, b.h, 12, "#059669");
       ctx.fillStyle = "#ffffff";
       ctx.font = "bold 20px Segoe UI, sans-serif";
-      ctx.fillText("Play Again", W / 2, b.y + 34);
+      ctx.fillText("Restart Game", W / 2, b.y + 34);
       ctx.textAlign = "left";
     }
   }
@@ -1623,6 +1659,27 @@
     }
 
     drawPatientPanel();
+
+    // Lighting & Power Mode Overlay
+    if (!lightsOn || powerMode === "LOW") {
+      ctx.fillStyle = !lightsOn ? "rgba(15, 23, 42, 0.45)" : "rgba(15, 23, 42, 0.2)";
+      ctx.fillRect(0, 64, HOSPITAL_W, H - 64);
+    }
+
+    // Emergency Mode Visible Alert
+    if (emergencyMode) {
+      const pulse = 0.4 + 0.6 * Math.abs(Math.sin(time * 5));
+      ctx.strokeStyle = `rgba(239, 68, 68, ${pulse})`;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 67, HOSPITAL_W - 6, H - 70);
+      drawRoundedRect(HOSPITAL_W / 2 - 125, 74, 250, 26, 6, "rgba(220, 38, 38, 0.92)");
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 12px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("🚨 EMERGENCY MODE ACTIVE 🚨", HOSPITAL_W / 2, 91);
+      ctx.textAlign = "left";
+    }
+
     drawHUD();
     drawOverlays();
   }
@@ -1666,6 +1723,39 @@
 
     if (inRect(mx, my, uiButtons.mute)) {
       muted = !muted;
+      return;
+    }
+
+    if (inRect(mx, my, uiButtons.volumeSlider)) {
+      masterVolume = Math.max(0, Math.min(1, (mx - uiButtons.volumeSlider.x) / uiButtons.volumeSlider.w));
+      muted = masterVolume === 0;
+      sfxClick();
+      return;
+    }
+
+    if (inRect(mx, my, uiButtons.restartHud)) {
+      resetGame(1);
+      state = "playing";
+      sfxClick();
+      return;
+    }
+
+    if (inRect(mx, my, uiButtons.lightSwitch)) {
+      lightsOn = !lightsOn;
+      sfxClick();
+      return;
+    }
+
+    if (inRect(mx, my, uiButtons.emergSwitch)) {
+      emergencyMode = !emergencyMode;
+      if (emergencyMode) sfxWarn();
+      else sfxClick();
+      return;
+    }
+
+    if (inRect(mx, my, uiButtons.powerSwitch)) {
+      powerMode = powerMode === "NORMAL" ? "LOW" : "NORMAL";
+      sfxClick();
       return;
     }
 
