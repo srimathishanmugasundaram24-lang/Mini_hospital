@@ -294,11 +294,18 @@
     const hairColors = ["#1e293b", "#78350f", "#d97706", "#dc2626", "#475569"];
     const hairStyles = ["short", "spiky", "bun", "bob"];
     const accessories = ["none", "none", "glasses", "hat"];
+    const urgencies = [
+      { level: "LOW", color: "#22c55e", rank: 1 },
+      { level: "MEDIUM", color: "#eab308", rank: 2 },
+      { level: "HIGH", color: "#ef4444", rank: 3 },
+    ];
+    const urgency = urgencies[Math.floor(Math.random() * urgencies.length)];
 
     patients.push({
       id: `P-${patientCounter}`,
       name: names[Math.floor(Math.random() * names.length)],
       age: 18 + Math.floor(Math.random() * 55),
+      urgency,
       x: ENTRANCE.x,
       y: ENTRANCE.y,
       r: 15,
@@ -417,13 +424,13 @@
   // --- Staff AI (AI Doctor + 2 Nurses) ---
   function updateStaffMember(staff, dt) {
     if (!staff.targetBed || !staff.targetBed.patient) {
-      staff.targetBed =
-        BEDS.find(
-          (b) =>
-            b.patient &&
-            b.patient.state === "in_bed" &&
-            staff !== aiDoctor ? !aiDoctor.targetBed || aiDoctor.targetBed !== b : true
-        ) || null;
+      const candidateBeds = BEDS.filter(
+        (b) =>
+          b.patient &&
+          b.patient.state === "in_bed" &&
+          (staff === aiDoctor || !aiDoctor.targetBed || aiDoctor.targetBed !== b)
+      ).sort((a, b) => b.patient.urgency.rank - a.patient.urgency.rank);
+      staff.targetBed = candidateBeds[0] || null;
     }
 
     if (!staff.targetBed) return;
@@ -517,6 +524,27 @@
       }
     }
     player.isMoving = pMoving;
+
+    // Arrange waiting patients by medical urgency (HIGH -> MEDIUM -> LOW)
+    const waitingQueue = patients
+      .filter((p) => p.state === "waiting" || p.state === "entering")
+      .sort((a, b) => b.urgency.rank - a.urgency.rank);
+    waitingQueue.forEach((p, idx) => {
+      if (WAITING_SEATS[idx]) {
+        p.seatIndex = idx;
+        p.targetX = WAITING_SEATS[idx].x;
+        p.targetY = WAITING_SEATS[idx].y;
+        if (p.state === "waiting" && dist(p.x, p.y, p.targetX, p.targetY) > 4) {
+          const dx = p.targetX - p.x;
+          const dy = p.targetY - p.y;
+          const d = Math.hypot(dx, dy);
+          p.x += (dx / d) * 95 * dt;
+          p.y += (dy / d) * 95 * dt;
+          p.walkPhase += dt * 8;
+          p.isMoving = true;
+        }
+      }
+    });
 
     // Update Staff (Doctor 2 + Nurses 1 & 2)
     updateStaffMember(aiDoctor, dt);
@@ -1009,6 +1037,19 @@
 
   function drawPatients() {
     patients.forEach((p) => {
+      // Pulsing red alert ring for HIGH urgency patients
+      if (p.urgency.level === "HIGH" && p.state !== "leaving") {
+        const pulse = 0.5 + 0.5 * Math.sin(time * 7);
+        ctx.save();
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 2.5;
+        ctx.globalAlpha = 0.35 + pulse * 0.55;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r + 5 + pulse * 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       const mood = p.state === "leaving" ? "happy" : p.state === "waiting" || p.state === "in_bed" ? "sick" : "neutral";
       drawCharacter(p.x, p.y, p.r, p.shirtColor, p.walkPhase, {
         skinTone: p.skinTone,
@@ -1019,6 +1060,18 @@
         badgeId: `${p.name} • ${p.id}`,
         isMoving: p.isMoving,
       });
+
+      // Urgency pill above patient
+      if (p.state !== "leaving") {
+        ctx.font = "bold 8px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        const uLabel = p.urgency.level === "HIGH" ? "⚠ HIGH" : p.urgency.level;
+        const uw = ctx.measureText(uLabel).width + 8;
+        drawRoundedRect(p.x - uw / 2, p.y - 63, uw, 13, 4, p.urgency.color);
+        ctx.fillStyle = p.urgency.level === "MEDIUM" ? "#0f172a" : "#ffffff";
+        ctx.fillText(uLabel, p.x, p.y - 54);
+        ctx.textAlign = "left";
+      }
 
       // Thought bubble & patience bar for waiting / in_bed patients
       if (p.state === "waiting" || p.state === "in_bed") {
@@ -1234,6 +1287,9 @@
       ctx.fillStyle = "#f8fafc";
       ctx.font = "bold 12px Segoe UI, sans-serif";
       ctx.fillText(`${hovered.name} (${hovered.id})`, cx + 10, cy + 20);
+      ctx.fillStyle = hovered.urgency.color;
+      ctx.font = "bold 10px Segoe UI, sans-serif";
+      ctx.fillText(hovered.urgency.level, cx + cw - 48, cy + 20);
       ctx.fillStyle = "#cbd5e1";
       ctx.font = "11px Segoe UI, sans-serif";
       ctx.fillText(`Age: ${hovered.age}  •  ${hovered.illness.icon} ${hovered.illness.label}`, cx + 10, cy + 40);
@@ -1333,6 +1389,19 @@
         addFloatingText(player.x, player.y - 24, "Speed Upgraded!", "#059669");
       } else {
         sfxWarn();
+      }
+      return;
+    }
+
+    // Click on a waiting patient to select & walk to / escort them
+    const clickedPatient = patients.find((p) => p.state === "waiting" && dist(mx, my, p.x, p.y) < 24);
+    if (clickedPatient) {
+      if (dist(player.x, player.y, clickedPatient.x, clickedPatient.y) < 68 && !player.escorting) {
+        interact();
+      } else {
+        player.targetX = clickedPatient.x;
+        player.targetY = clickedPatient.y;
+        addFloatingText(clickedPatient.x, clickedPatient.y - 26, `Selected ${clickedPatient.name}`, "#0284c7");
       }
       return;
     }
