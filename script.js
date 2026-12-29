@@ -114,10 +114,11 @@
   let day = 1;
   let reputation = 5; // Max 5 hearts
   let patientsCured = 0;
+  const targetPatients = 5;
   let medicalResources = 10;
   const maxResources = 10;
   let spawnTimer = 2.0;
-  let dayTimer = 60;
+  let dayTimer = 120;
   let time = 0;
 
   let patientCounter = 100;
@@ -210,7 +211,7 @@
     patientsCured = 0;
     medicalResources = 10;
     spawnTimer = 0.4;
-    dayTimer = 60;
+    dayTimer = 120;
     patients = [];
     particles = [];
     floatingTexts = [];
@@ -456,6 +457,12 @@
     spawnParticles(bed.x + bed.w / 2, bed.y + bed.h / 2, "#51cf66", 16);
     addFloatingText(bed.x + bed.w / 2, bed.y - 12, `+$${reward} Cured!`, "#2b8a3e");
 
+    if (patientsCured >= targetPatients) {
+      state = "victory";
+      sfxCure();
+      return;
+    }
+
     if (medicalResources <= 3) {
       sfxWarn();
       addFloatingText(HOSPITAL_W / 2, 105, `⚠ Low Medical Resources (${medicalResources}/${maxResources})!`, "#ef4444");
@@ -547,13 +554,18 @@
     time += dt;
     if (state !== "playing") return;
 
-    // Day progression
+    // Level 1 countdown timer (120 seconds)
     dayTimer -= dt;
     if (dayTimer <= 0) {
-      day += 1;
-      dayTimer = 60;
-      addFloatingText(W / 2, 110, `Day ${day} Started!`, "#1971c2");
-      sfxCure();
+      dayTimer = 0;
+      if (patientsCured >= targetPatients) {
+        state = "victory";
+        sfxCure();
+      } else {
+        state = "gameover";
+        sfxWarn();
+      }
+      return;
     }
 
     // Spawn patients
@@ -1205,16 +1217,19 @@
     ctx.font = "bold 18px Segoe UI, sans-serif";
     ctx.fillText(`🏥 MINI HOSPITAL`, 20, 38);
 
-    // Stats pills
+    // Stats pills (Level 1 Countdown & Treatment Progress)
     ctx.font = "bold 14px Segoe UI, sans-serif";
-    ctx.fillStyle = "#38bdf8";
-    ctx.fillText(`DAY ${day} (${Math.ceil(dayTimer)}s)`, 220, 38);
-
-    ctx.fillStyle = "#fbbf24";
-    ctx.fillText(`💰 $${coins}`, 360, 38);
+    ctx.fillStyle = dayTimer <= 20 ? "#ef4444" : "#38bdf8";
+    ctx.fillText(`LVL 1  ⏱ ${Math.ceil(dayTimer)}s`, 210, 38);
 
     ctx.fillStyle = "#4ade80";
-    ctx.fillText(`⭐ ${score}`, 465, 38);
+    ctx.fillText(`🎯 ${patientsCured}/${targetPatients}`, 335, 38);
+
+    ctx.fillStyle = "#fbbf24";
+    ctx.fillText(`💰 $${coins}`, 415, 38);
+
+    ctx.fillStyle = "#a78bfa";
+    ctx.fillText(`⭐ ${score}`, 490, 38);
 
     // Medical Resources HUD
     const lowRes = medicalResources <= 3;
@@ -1322,6 +1337,28 @@
       ctx.fillText("PAUSED", W / 2, H / 2);
       ctx.font = "16px Segoe UI, sans-serif";
       ctx.fillText("Press P or click ▶ to resume", W / 2, H / 2 + 36);
+      ctx.textAlign = "left";
+    } else if (state === "victory") {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.fillRect(0, 0, W, H);
+
+      drawRoundedRect(W / 2 - 210, 140, 420, 320, 18, "#ffffff");
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#059669";
+      ctx.font = "bold 32px Segoe UI, sans-serif";
+      ctx.fillText("Level 1 Complete!", W / 2, 200);
+
+      ctx.fillStyle = "#1e293b";
+      ctx.font = "18px Segoe UI, sans-serif";
+      ctx.fillText(`Patients Treated: ${patientsCured} / ${targetPatients}`, W / 2, 250);
+      ctx.fillText(`Time Remaining: ${Math.ceil(dayTimer)}s`, W / 2, 282);
+      ctx.fillText(`Final Score: ${score}`, W / 2, 314);
+
+      const b = uiButtons.restart;
+      drawRoundedRect(b.x, b.y, b.w, b.h, 12, "#0284c7");
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 20px Segoe UI, sans-serif";
+      ctx.fillText("Play Again", W / 2, b.y + 34);
       ctx.textAlign = "left";
     } else if (state === "gameover") {
       ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
@@ -1599,7 +1636,7 @@
       return;
     }
 
-    if (state === "gameover" && inRect(mx, my, uiButtons.restart)) {
+    if ((state === "gameover" || state === "victory") && inRect(mx, my, uiButtons.restart)) {
       resetGame();
       state = "playing";
       sfxClick();
