@@ -450,6 +450,9 @@
     if (d > 2) {
       moveEntity(staff, (dx / d) * staff.speed * dt, (dy / d) * staff.speed * dt);
       staff.walkPhase += dt * 10;
+      staff.isMoving = true;
+    } else {
+      staff.isMoving = false;
     }
   }
 
@@ -482,6 +485,8 @@
     if (keys["ArrowLeft"] || keys["KeyA"]) vx -= 1;
     if (keys["ArrowRight"] || keys["KeyD"]) vx += 1;
 
+    // Staff & Player movement state
+    let pMoving = false;
     if (vx !== 0 || vy !== 0) {
       player.targetX = null;
       player.targetY = null;
@@ -491,6 +496,7 @@
       moveEntity(player, vx * player.speed * dt, vy * player.speed * dt);
       if (vx !== 0) player.facing = vx > 0 ? 1 : -1;
       player.walkPhase += dt * 12;
+      pMoving = true;
     } else if (player.targetX !== null && player.targetY !== null) {
       const dx = player.targetX - player.x;
       const dy = player.targetY - player.y;
@@ -499,11 +505,13 @@
         moveEntity(player, (dx / d) * player.speed * dt, (dy / d) * player.speed * dt);
         if (Math.abs(dx) > 2) player.facing = dx > 0 ? 1 : -1;
         player.walkPhase += dt * 12;
+        pMoving = true;
       } else {
         player.targetX = null;
         player.targetY = null;
       }
     }
+    player.isMoving = pMoving;
 
     // Update Staff (Doctor 2 + Nurses 1 & 2)
     updateStaffMember(aiDoctor, dt);
@@ -512,6 +520,7 @@
     // Update Patients
     for (let i = patients.length - 1; i >= 0; i--) {
       const p = patients[i];
+      p.isMoving = false;
       if (p.state === "entering") {
         const dx = p.targetX - p.x;
         const dy = p.targetY - p.y;
@@ -520,6 +529,7 @@
           p.x += (dx / d) * 110 * dt;
           p.y += (dy / d) * 110 * dt;
           p.walkPhase += dt * 9;
+          p.isMoving = true;
         } else {
           p.state = "waiting";
         }
@@ -531,6 +541,7 @@
           p.x += (dx / d) * 190 * dt;
           p.y += (dy / d) * 190 * dt;
           p.walkPhase += dt * 11;
+          p.isMoving = true;
         }
       } else if (p.state === "waiting" || p.state === "in_bed") {
         p.patience -= dt;
@@ -837,10 +848,17 @@
       accessory = "none",
       mood = "neutral", // "neutral" | "sick" | "happy"
       badgeId = null,
+      isMoving = false,
     } = options;
 
-    const bob = Math.sin(walkPhase) * 2.5;
-    const footOffset = Math.sin(walkPhase) * 4;
+    // Seed for natural staggered idle & blinking
+    const seed = badgeId ? badgeId.charCodeAt(badgeId.length - 1) * 0.7 : 0;
+    const walkBob = isMoving ? Math.sin(walkPhase) * 2.8 : 0;
+    const idleBreath = !isMoving ? Math.sin(time * 3.2 + seed) * 1.1 : 0;
+    const bob = walkBob + idleBreath;
+    const footOffset = isMoving ? Math.sin(walkPhase) * 4.5 : 0;
+    const armSwing = isMoving ? Math.sin(walkPhase) * 3.5 : Math.sin(time * 2.5 + seed) * 0.6;
+    const isBlinking = ((time + seed) % 3.6) < 0.14;
 
     // Shadow
     ctx.fillStyle = "rgba(15, 23, 42, 0.18)";
@@ -851,9 +869,22 @@
     // Animated Cartoon Feet
     ctx.fillStyle = "#334155";
     ctx.beginPath();
-    ctx.arc(x - 6, y + r - 2 + footOffset * 0.4, 4, 0, Math.PI * 2);
-    ctx.arc(x + 6, y + r - 2 - footOffset * 0.4, 4, 0, Math.PI * 2);
+    ctx.arc(x - 6, y + r - 2 + footOffset * 0.45, 4, 0, Math.PI * 2);
+    ctx.arc(x + 6, y + r - 2 - footOffset * 0.45, 4, 0, Math.PI * 2);
     ctx.fill();
+
+    // Animated Swinging Arms
+    ctx.fillStyle = skinTone;
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x - r + 1, y + 2 + bob + armSwing, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x + r - 1, y + 2 + bob - armSwing, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
 
     // Body
     ctx.fillStyle = color;
@@ -900,12 +931,23 @@
       }
     }
 
-    // Cartoon Eyes
-    ctx.fillStyle = "#0f172a";
-    ctx.beginPath();
-    ctx.arc(x - 3.5, hy - 1, 1.5, 0, Math.PI * 2);
-    ctx.arc(x + 3.5, hy - 1, 1.5, 0, Math.PI * 2);
-    ctx.fill();
+    // Cartoon Eyes (with natural blinking)
+    if (isBlinking) {
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x - 5, hy - 1);
+      ctx.lineTo(x - 2, hy - 1);
+      ctx.moveTo(x + 2, hy - 1);
+      ctx.lineTo(x + 5, hy - 1);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.arc(x - 3.5, hy - 1, 1.6, 0, Math.PI * 2);
+      ctx.arc(x + 3.5, hy - 1, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Cartoon Mouth
     ctx.strokeStyle = "#0f172a";
@@ -970,6 +1012,7 @@
         accessory: p.accessory,
         mood,
         badgeId: p.id,
+        isMoving: p.isMoving,
       });
 
       // Thought bubble & patience bar for waiting / in_bed patients
@@ -1133,6 +1176,7 @@
         isNurse: true,
         carrying: n.carrying,
         badgeId: n.id,
+        isMoving: n.isMoving,
       });
     });
 
@@ -1142,6 +1186,7 @@
       carrying: aiDoctor.carrying,
       skinTone: aiDoctor.skinTone,
       badgeId: aiDoctor.id,
+      isMoving: aiDoctor.isMoving,
     });
 
     // Doctor 1 (Player)
@@ -1149,6 +1194,7 @@
       isDoctor: true,
       carrying: player.carrying,
       badgeId: player.id,
+      isMoving: player.isMoving,
     });
 
     // Particles
