@@ -416,6 +416,13 @@
     }
   }
 
+  function findBedForPatient(p) {
+    if (p.urgency.level === "HIGH") {
+      return BEDS.find((b) => !b.patient && b.room === "emergency") || null;
+    }
+    return BEDS.find((b) => !b.patient && (b.room === "treatment1" || b.room === "treatment2")) || null;
+  }
+
   function curePatient(p, bed) {
     bed.patient = null;
     p.bed = null;
@@ -615,6 +622,23 @@
           p.isMoving = true;
         } else {
           p.state = "waiting";
+        }
+      } else if (p.state === "walking_to_bed" && p.bed) {
+        const tx = p.bed.x + p.bed.w / 2;
+        const ty = p.bed.y + p.bed.h / 2 - 4;
+        const dx = tx - p.x;
+        const dy = ty - p.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 4) {
+          p.x += (dx / d) * 145 * dt;
+          p.y += (dy / d) * 145 * dt;
+          p.walkPhase += dt * 10;
+          p.isMoving = true;
+        } else {
+          p.x = tx;
+          p.y = ty;
+          p.state = "in_bed";
+          p.patience = p.maxPatience;
         }
       } else if (p.state === "escorted") {
         const dx = player.x - 26 * player.facing - p.x;
@@ -1632,16 +1656,16 @@
       } else if (selectedNurseId === "NR-2" && !nr2Busy) {
         nurses[1].assignedPatient = selPatient;
       }
-      // Move assigned patient toward treatment room door for checkup
+      // Move assigned patient to their urgency-matched room (HIGH -> Emergency, LOW/MEDIUM -> Normal)
       if (selPatient.state === "waiting") {
-        const emptyBed = BEDS.find((b) => !b.patient);
-        if (emptyBed) {
-          emptyBed.patient = selPatient;
-          selPatient.bed = emptyBed;
-          selPatient.state = "in_bed";
-          selPatient.x = emptyBed.x + emptyBed.w / 2;
-          selPatient.y = emptyBed.y + emptyBed.h / 2 - 4;
+        const targetBed = findBedForPatient(selPatient);
+        if (targetBed) {
+          targetBed.patient = selPatient;
+          selPatient.bed = targetBed;
+          selPatient.state = "walking_to_bed";
           selPatient.patience = selPatient.maxPatience;
+        } else {
+          addFloatingText(selPatient.x, selPatient.y - 28, "No matching room bed free!", "#ef4444");
         }
       }
       selectedDoctorId = null;
