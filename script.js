@@ -497,6 +497,11 @@
   }
 
   // --- Staff AI (AI Doctor + 2 Nurses) ---
+  function isBedClaimedByOther(bed, self) {
+    if (self !== aiDoctor && aiDoctor.targetBed === bed) return true;
+    return nurses.some((n) => n !== self && n.targetBed === bed);
+  }
+
   function updateStaffMember(staff, dt) {
     // If AI Doctor is assigned to a specific waiting patient, escort/admit them first
     if (staff === aiDoctor && aiDoctor.assignedPatient) {
@@ -535,8 +540,8 @@
       const candidateBeds = BEDS.filter(
         (b) =>
           b.patient &&
-          b.patient.state === "in_bed" &&
-          (staff === aiDoctor || !aiDoctor.targetBed || aiDoctor.targetBed !== b)
+          (b.patient.state === "in_bed" || b.patient.state === "checking") &&
+          !isBedClaimedByOther(b, staff)
       ).sort((a, b) => b.patient.urgency.rank - a.patient.urgency.rank);
       staff.targetBed = candidateBeds[0] || null;
     }
@@ -693,9 +698,17 @@
         } else {
           p.x = tx;
           p.y = ty;
-          p.state = "in_bed";
+          p.state = "checking";
+          p.checkTimer = 3 + Math.random() * 2; // 3-5 seconds fast checkup
           p.speedBonus = (p.waitElapsed || 0) <= 15 ? 5 : 0;
           p.patience = p.maxPatience;
+        }
+      } else if (p.state === "checking") {
+        p.checkTimer -= dt;
+        if (p.checkTimer <= 0) {
+          p.state = "in_bed";
+          p.treatmentTimer = 10;
+          addFloatingText(p.x, p.y - 24, "Checked! Treating...", "#0284c7");
         }
       } else if (p.state === "escorted") {
         const dx = player.x - 26 * player.facing - p.x;
@@ -1217,8 +1230,8 @@
         ctx.textAlign = "left";
       }
 
-      // Thought bubble & patience bar for waiting / in_bed patients
-      if (p.state === "waiting" || p.state === "in_bed") {
+      // Thought bubble & patience bar for waiting / checking / in_bed patients
+      if (p.state === "waiting" || p.state === "checking" || p.state === "in_bed") {
         // Bubble
         drawRoundedRect(p.x - 16, p.y - 48, 32, 24, 8, "#ffffff", p.illness.color);
         ctx.font = "14px Segoe UI, sans-serif";
@@ -1226,8 +1239,14 @@
         ctx.fillText(p.illness.icon, p.x, p.y - 31);
         ctx.textAlign = "left";
 
-        // Patience / 10s Treatment bar
-        if (p.state === "in_bed") {
+        // Patience / Checking / 10s Treatment bar
+        if (p.state === "checking") {
+          const cPct = Math.max(0, (p.checkTimer ?? 4) / 5);
+          ctx.fillStyle = "#e2e8f0";
+          ctx.fillRect(p.x - 16, p.y - 21, 32, 4);
+          ctx.fillStyle = "#f59e0b";
+          ctx.fillRect(p.x - 16, p.y - 21, 32 * (1 - cPct), 4);
+        } else if (p.state === "in_bed") {
           const tPct = Math.max(0, (p.treatmentTimer ?? 10) / 10);
           ctx.fillStyle = "#e2e8f0";
           ctx.fillRect(p.x - 16, p.y - 21, 32, 4);
