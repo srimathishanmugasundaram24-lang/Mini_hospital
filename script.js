@@ -66,10 +66,10 @@
   ];
 
   const BEDS = [
-    { id: 0, x: 650, y: 145, w: 102, h: 58, patient: null },
-    { id: 1, x: 805, y: 145, w: 102, h: 58, patient: null },
-    { id: 2, x: 650, y: 345, w: 102, h: 58, patient: null },
-    { id: 3, x: 805, y: 345, w: 102, h: 58, patient: null },
+    { id: 0, x: 660, y: 140, w: 96, h: 54, patient: null, room: "emergency" },
+    { id: 1, x: 810, y: 140, w: 96, h: 54, patient: null, room: "emergency" },
+    { id: 2, x: 735, y: 310, w: 102, h: 56, patient: null, room: "treatment1" },
+    { id: 3, x: 735, y: 475, w: 102, h: 56, patient: null, room: "treatment2" },
   ];
 
   const PHARMACY_COUNTERS = [
@@ -90,8 +90,14 @@
     // Interior partition walls (with doorways!)
     { x: 248, y: 72, w: 14, h: 155 }, // Waiting/Reception divider top
     { x: 248, y: 325, w: 14, h: 165 }, // Waiting/Reception divider bottom
-    { x: 600, y: 72, w: 14, h: 145 }, // Ward divider top
-    { x: 600, y: 315, w: 14, h: 175 }, // Ward divider bottom
+    // Right-side rooms vertical divider (3 doorways: Emergency, Treatment 1, Treatment 2)
+    { x: 600, y: 72, w: 14, h: 53 },   // Above Emergency door
+    { x: 600, y: 195, w: 14, h: 100 }, // Between Emergency & Treatment 1 doors
+    { x: 600, y: 365, w: 14, h: 90 },  // Between Treatment 1 & Treatment 2 doors
+    { x: 600, y: 525, w: 14, h: 55 },  // Below Treatment 2 door
+    // Horizontal walls separating Emergency Room, Treatment Room 1, and Treatment Room 2
+    { x: 614, y: 240, w: 326, h: 12 },
+    { x: 614, y: 408, w: 326, h: 12 },
     // Furniture colliders
     { x: 168, y: 120, w: 60, h: 110 }, // Reception desk
     { x: 310, y: 105, w: 95, h: 52 }, // Doctor's station desk
@@ -545,9 +551,17 @@
     ctx.fillStyle = "#f0fdf4";
     ctx.fillRect(262, 72, 338, H - 92);
 
-    // Zone 3: Treatment Ward (Right) - Clean Aqua/White Tiles
+    // Zone 3A: Emergency Room (Top-Right) - Soft Coral/Red Tint
+    ctx.fillStyle = "#fef2f2";
+    ctx.fillRect(614, 72, W - 634, 168);
+
+    // Zone 3B: Normal Treatment Room 1 (Mid-Right) - Soft Aqua Tint
     ctx.fillStyle = "#ecfeff";
-    ctx.fillRect(614, 72, W - 634, H - 92);
+    ctx.fillRect(614, 252, W - 634, 156);
+
+    // Zone 3C: Normal Treatment Room 2 (Bottom-Right) - Soft Lavender/Blue Tint
+    ctx.fillStyle = "#eff6ff";
+    ctx.fillRect(614, 420, W - 634, H - 440);
 
     // Crisp Tiled Floor Pattern (40x40 checkerboard + grout)
     const tileSize = 36;
@@ -576,8 +590,14 @@
     ctx.fillStyle = "#065f46";
     ctx.fillText("PHARMACY", 408, 456);
 
+    ctx.fillStyle = "#dc2626";
+    ctx.fillText("🚨 EMERGENCY ROOM", 710, 96);
+
     ctx.fillStyle = "#0f766e";
-    ctx.fillText("TREATMENT WARD", 720, 96);
+    ctx.fillText("TREATMENT ROOM 1", 715, 274);
+
+    ctx.fillStyle = "#1d4ed8";
+    ctx.fillText("TREATMENT ROOM 2", 715, 442);
 
     // --- Walls ---
     ctx.fillStyle = "#334155";
@@ -591,8 +611,12 @@
     const interiorWalls = [
       { x: 248, y: 72, w: 14, h: 155 },
       { x: 248, y: 325, w: 14, h: 165 },
-      { x: 600, y: 72, w: 14, h: 145 },
-      { x: 600, y: 315, w: 14, h: 175 },
+      { x: 600, y: 72, w: 14, h: 53 },
+      { x: 600, y: 195, w: 14, h: 100 },
+      { x: 600, y: 365, w: 14, h: 90 },
+      { x: 600, y: 525, w: 14, h: 55 },
+      { x: 614, y: 240, w: 326, h: 12 },
+      { x: 614, y: 408, w: 326, h: 12 },
     ];
     interiorWalls.forEach((w) => {
       ctx.fillStyle = "#475569";
@@ -645,7 +669,9 @@
       ctx.fillRect(x + 12, y1, 28, 5);
     };
     drawDoorway(248, 227, 325);
-    drawDoorway(600, 217, 315);
+    drawDoorway(600, 125, 195); // Emergency Room door
+    drawDoorway(600, 295, 365); // Treatment Room 1 door
+    drawDoorway(600, 455, 525); // Treatment Room 2 door
   }
 
   function drawPlant(x, y) {
